@@ -95,7 +95,7 @@ def test_build_features_passes_all_leak_checks_with_and_without_weather() -> Non
         feats, feat_cols = build_features(panel_df, weather_df, origins_df, cfg, horizon)
         sup = feats[["category", "item", "date"]].copy()
         sup["origin_date"] = pd.to_datetime(sup["date"])
-        sup["target_date"] = sup["origin_date"] + pd.Timedelta(days=horizon)
+        sup["target_date"] = sup["origin_date"] + np.timedelta64(horizon, "D")
         sup["target_price"] = 150.0
         folds = generate_walk_forward_folds(
             date(2023, 1, 1),
@@ -163,7 +163,7 @@ def test_forbidden_and_embargo_checks_catch_violations() -> None:
             "category": "fresh",
             "item": "だいこん",
             "origin_date": dates,
-            "target_date": dates + pd.Timedelta(days=7),
+            "target_date": dates + np.timedelta64(7, "D"),
             "target_price": 150.0,
         }
     )

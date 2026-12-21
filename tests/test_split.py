@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 
 from eval.split import generate_walk_forward_folds, slice_fold_data
@@ -33,7 +34,7 @@ def test_walk_forward_embargo_holds_for_all_folds() -> None:
                 "category": "fresh",
                 "item": "だいこん",
                 "origin_date": dates,
-                "target_date": dates + pd.Timedelta(days=horizon),
+                "target_date": dates + np.timedelta64(horizon, "D"),
                 "target_price": 150.0,
             }
         )

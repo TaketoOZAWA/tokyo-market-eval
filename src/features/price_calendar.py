@@ -87,7 +87,7 @@ def build_price_calendar_features(
 
     # Deterministic calendar features for origin date t and target date t + horizon
     origin_dt = pd.to_datetime(out["date"])
-    target_dt = origin_dt + pd.Timedelta(days=horizon)
+    target_dt = origin_dt + np.timedelta64(horizon, "D")
     t_doy = target_dt.dt.day_of_year.astype(np.float64)
     t_month = target_dt.dt.month
     t_day = target_dt.dt.day
