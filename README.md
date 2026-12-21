@@ -88,6 +88,7 @@ tokyo-market-eval/
 │   ├── ingest/               # 市場日報CSV・Open-Meteo取得および正規化パイプライン
 │   ├── features/             # 特徴量生成モジュール（探索領域）
 │   ├── models/               # 学習・推論モジュール（探索領域）
+│   ├── audit/                # 予測ログ保存・事後採点・原因監査（uv run audit）
 │   └── predict.py            # 未来価格予測CLI（uv run predict）
 ├── eval/
 │   ├── split.py              # Walk-Forward 時系列分割（保護領域）
@@ -119,10 +120,13 @@ uv run python -m src.ingest.fetch_weather
 # 3. ベースライン評価とリークチェックの実行
 uv run python -m eval.run_eval --config configs/baseline.yaml
 
-# 4. 最新日からの未来予測（+7d / +14d）を出力（既定: configs/production.yaml、詳細は docs/inference.md）
+# 4. 最新日からの未来予測（+7d / +14d）を出力し予測ログを自動記録（詳細は docs/inference.md）
 uv run predict --out data/processed/forecasts.csv
 
-# 5. ユニットテスト実行
+# 5. 次回DB更新後の事後採点・原因監査レポート生成
+uv run audit --refresh
+
+# 6. ユニットテスト実行
 uv run pytest
 ```
 
