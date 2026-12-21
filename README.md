@@ -123,7 +123,7 @@ uv run python -m eval.run_eval --config configs/baseline.yaml
 # 4. 最新日からの未来予測（+7d / +14d）を出力し予測ログを自動記録（詳細は docs/inference.md）
 uv run predict --out data/processed/forecasts.csv
 
-# 5. 次回DB更新後の事後採点・原因監査レポート生成
+# 5. 次回DB更新後の事後採点・原因監査・プロセス/コード監査レポート生成（runs.jsonl 連動）
 uv run audit --refresh
 
 # 6. ユニットテスト実行

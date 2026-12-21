@@ -47,8 +47,8 @@ uv run predict --as-of 2026-10-24 --horizons 7
 | `--format` | `--out` 拡張子から自動判定（未指定時は `table`） | 出力形式: `csv` / `json` / `table` |
 | `--refresh` | `false` | 推論前に市場日報CSV・Open-Meteo 気象データを最新化 |
 | `--refresh-start` | `2023-01-01` | `--refresh` 時の市場データ取得開始日 |
-| `--log-path` | `<dbの親>/forecasts/history.jsonl` | 予測ログ追記先 JSONL ファイルのパス |
-| `--no-log` | `false` | 予測ログの自動追記を無効化 |
+| `--log-path` | `<dbの親>/forecasts/history.jsonl` | 予測ログ追記先 JSONL ファイルのパス（同ディレクトリにプロセス証跡 `runs.jsonl` も記録） |
+| `--no-log` | `false` | 予測ログ・プロセス証跡ログの両方の自動追記を無効化 |
 
 ---
 
@@ -96,6 +96,16 @@ uv run audit --run-id exp-007 --horizon 7
 | `market_closed` | 休市日 | 対象日が休市日（採点対象外） |
 
 レポート末尾の「改善アクション候補」および構成モデル別 `wMAPE` 比較は、そのまま `AGENTS.md` の改善ループ（Step 1: Hypothesize）の入力として活用できます。
+
+### プロセス・コード監査ログ（`runs.jsonl`）
+
+`uv run predict` は予測値台帳（`history.jsonl`）と同じディレクトリに、同一 `forecast_id` で紐付く実行証跡ログ **`runs.jsonl`** を自動追記します（失敗時もエラー詳細と失敗ステージを記録）。
+
+- **コード・環境証跡:** `git_sha` / `git_branch` / `git_dirty` / `dirty_files`、保護領域 `eval/` の SHA-256、`src/` 層別（`ingest` / `features` / `models` / `audit` / `predict`）ハッシュ、`config_sha256`、主要パッケージ版
+- **データ・整合性:** `data_fingerprint`、各テーブル行数・日付範囲、気象ラグ日数、Point-in-Time 因果性ゲート（`date <= as_of`、`target_date <= as_of`）、予測区間非交差・正値有限チェック
+- **特徴量・実行トレース:** ホライズンごとの `feature_cols_sha256`、学習期間、欠損率20%超の特徴量、各ステージ所要時間
+
+`uv run audit` は実績が未確定の段階でも `runs.jsonl` を検査し、`eval/` 整合性・未コミット実行・因果違反・連続実行間の変更ドリフト・コード版別（`git_sha`）ライブ `wMAPE` を「プロセス・コード監査」セクションへ出力します。
 
 ---
 
