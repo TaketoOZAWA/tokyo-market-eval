@@ -1,0 +1,25 @@
+# Data (raw, processed, DuckDB)
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Python environment & caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Packaging
+dist/
+build/
+*.egg-info/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
