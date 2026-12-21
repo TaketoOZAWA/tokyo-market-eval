@@ -80,6 +80,6 @@ uv run predict --as-of 2026-10-24 --horizons 7
 
 - **終了コード:** 正常終了は `0`、設定エラー・DB 欠損・データ取得失敗・推論エラー時はエラーログ出力のうえ `1` を返します。
 - **データ公開ラグ:**
-  - 東京都中央卸売市場日報 CSV（当年度分）は `--refresh` 時にローカルキャッシュが 24 時間以上経過していれば再取得します。
-  - Open-Meteo Historical Archive API は直近約 5 日分の確定値にラグがあるため、最新数日は因果的な Forward Fill で補完されます。
+  - 東京都中央卸売市場日報の年間一括CSV（当年度分）は月次バッチ更新のため、`--refresh`（または `fetch_market`）実行時に年間CSV末尾より新しい開市日データを東京都中央卸売市場日報サイト（`shijou-nippo.metro.tokyo.lg.jp`）の公式日次CSVから自動補完します（年間CSVと重複しないよう末尾以降のみ取得。無効化する場合は `fetch_market --no-recent` を指定）。
+  - Open-Meteo Historical Archive API は直近約 5 日分の確定値にラグがあるため、履歴期間は Archive API 値を優先したうえで、直近の未確定期間（予測起点日以前・当日以下）のみ Open-Meteo Forecast API の過去実績（`past_days`）で補完します。取得失敗時は因果的な Forward Fill にフォールバックします。
 - **Point-in-Time 保証:** `--as-of` を指定すると、`market_daily_panel`・`item_daily_origins`・`weather_daily` の3テーブルすべてを特徴量生成前に `date <= as-of` で遮断し、学習ターゲットも `target_date <= as-of` のみに制限します。
