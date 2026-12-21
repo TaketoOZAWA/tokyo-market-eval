@@ -135,6 +135,8 @@ uv run pytest
 | `exp-002` | 2026-12-21 | + Origin Weather Lag Features | +14d | 12.98% | 90.3 | -4.83% | 産地気象ラグ追加 (Open-Meteo) |
 | `exp-003` | 2026-12-21 | Category-Split LGBM + Ridge Ensemble | +7d | 9.24% | 70.1 | -4.38% | カテゴリ分離・取引金額加重・LGBM+Ridge・シュリンケージ |
 | `exp-003` | 2026-12-21 | Category-Split LGBM + Ridge Ensemble | +14d | 12.80% | 87.9 | -6.17% | カテゴリ分離・取引金額加重・LGBM+Ridge・シュリンケージ |
+| `exp-004` | 2026-12-21 | Category-Split LGBM + CatBoost + Ridge | +7d | 9.21% | 69.8 | -4.65% | CatBoost(Huber, one_hot)追加の3種アンサンブル |
+| `exp-004` | 2026-12-21 | Category-Split LGBM + CatBoost + Ridge | +14d | 12.75% | 87.4 | -6.55% | CatBoost(Huber, one_hot)追加の3種アンサンブル |
 
 ---
 
