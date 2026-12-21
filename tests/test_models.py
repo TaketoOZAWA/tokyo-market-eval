@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import builtins
 import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.models import create_model
 from src.models._common import compute_dynamic_shrinkage, fit_item_volatility_scales
+from src.models.autogluon_model import AutoGluonPriceModel
 from src.models.catboost_ensemble import CategorySplitTriEnsembleModel
 from src.models.ensemble import CategorySplitEnsembleModel
 
@@ -209,3 +212,28 @@ def test_tri_ensemble_volatility_scaling_and_dynamic_shrinkage() -> None:
 
     m2 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
     np.testing.assert_allclose(p1, m2.predict(X))
+
+
+def test_autogluon_adapter_factory_split_and_missing_extra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = create_model({"type": "autogluon", "val_fraction": 0.15, "embargo_fraction": 0.05})
+    assert isinstance(model, AutoGluonPriceModel)
+
+    df = pd.DataFrame({"x": np.arange(100)})
+    tr, val, emb = model._chronological_split(df)
+    assert len(tr) + emb + len(val) == 100
+    assert emb == 5 and len(val) == 15
+    assert tr.index.max() < val.index.min()
+
+    real_import = builtins.__import__
+
+    def _block_autogluon(name: str, *args, **kwargs):
+        if name.startswith("autogluon"):
+            raise ImportError("mocked missing autogluon")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_autogluon)
+    X, y, _ = _make_model_data(n_cat0=40, n_cat1=40)
+    with pytest.raises(ImportError, match="automl"):
+        model.fit(X, y)

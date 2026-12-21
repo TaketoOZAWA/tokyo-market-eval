@@ -17,3 +17,5 @@ Detailed per-fold and per-item diagnostics are stored in `experiments/logs/<run_
 | `exp-004` | 2026-12-21 | Category-Split LGBM + CatBoost + Ridge | +14d | 12.75% | 87.4 | 49.9 | 16.7 | -6.55% | CatBoost(Huber, one_hot)追加の3種アンサンブル |
 | `exp-005` | 2026-12-21 | + Per-Item Volatility Scaling & Dynamic Shrinkage | +7d | 9.21% | 70.2 | 37.3 | 12.5 | -4.68% | 品目別MAD正規化ターゲット＋Empirical Bayes動的シュリンケージ |
 | `exp-005` | 2026-12-21 | + Per-Item Volatility Scaling & Dynamic Shrinkage | +14d | 12.71% | 87.8 | 49.6 | 16.7 | -6.85% | 品目別MAD正規化ターゲット＋Empirical Bayes動的シュリンケージ |
+| `exp-006` | 2026-12-21 | Category-Split LightGBMXT + CatBoost + Ridge | +7d | 9.19% | 70.2 | 37.3 | 12.4 | -4.88% | AutoGluon知見のLightGBMXT(extra_trees)採用＋MAD正規化・動的シュリンケージ |
+| `exp-006` | 2026-12-21 | Category-Split LightGBMXT + CatBoost + Ridge | +14d | 12.68% | 87.9 | 49.6 | 16.6 | -7.07% | AutoGluon知見のLightGBMXT(extra_trees)採用＋MAD正規化・動的シュリンケージ |

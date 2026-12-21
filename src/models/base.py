@@ -60,4 +60,8 @@ def create_model(model_config: dict[str, Any]) -> BaseModel:
         from src.models.catboost_ensemble import CategorySplitTriEnsembleModel
 
         return CategorySplitTriEnsembleModel(model_config)
+    if model_type == "autogluon":
+        from src.models.autogluon_model import AutoGluonPriceModel
+
+        return AutoGluonPriceModel(model_config)
     raise ValueError(f"Unknown model type: {model_type!r}")
