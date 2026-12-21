@@ -1,0 +1,47 @@
+run_id: bench-autogluon
+name: "AutoGluon-Tabular (Chronological + Embargo)"
+notes: "上限ベンチマーク検証用（uv sync --extra automl が必要）"
+db_path: data/market.duckdb
+horizons: [7, 14]
+
+data:
+  items:
+    - だいこん
+    - キャベツ
+    - にんじん
+    - はくさい
+    - レタス
+    - たまねぎ
+    - じゃがいも
+    - トマト
+    - きゅうり
+    - ねぎ
+    - ほうれんそう
+    - なす
+    - ピーマン
+    - まぐろ（冷凍）
+    - 塩さけ
+
+features:
+  use_weather: true
+  weather_origin_window_days: 28
+
+model:
+  type: autogluon
+  presets: medium_quality
+  time_limit: 15
+  refit_full: true
+  val_fraction: 0.15
+  embargo_fraction: 0.05
+  excluded_model_types: [KNN, NN_TORCH, FASTAI]
+  volatility_scaling: true
+  volatility_scale_mode: mad
+  dynamic_shrinkage: true
+  shrinkage: 0.85
+  shrinkage_noise_scale: 0.02
+
+eval:
+  min_train_days: 365
+  test_window_days: 30
+  step_days: 30
+  quantiles: [0.1, 0.5, 0.9]
