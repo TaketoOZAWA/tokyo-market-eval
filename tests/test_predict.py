@@ -173,19 +173,25 @@ def test_cli_csv_and_json_output(tmp_path: Path) -> None:
     assert len(records) == 4
     assert tuple(records[0].keys()) == OUTPUT_COLUMNS
 
-    # Default CLI runs auto-append to <db.parent>/forecasts/history.jsonl
+    # Default CLI runs auto-append to <db.parent>/forecasts/history.jsonl and runs.jsonl
     ledger = db_path.parent / "forecasts" / "history.jsonl"
-    assert ledger.exists()
+    runs_log = db_path.parent / "forecasts" / "runs.jsonl"
+    assert ledger.exists() and runs_log.exists()
     ledger_rows = [json.loads(ln) for ln in ledger.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    run_rows = [json.loads(ln) for ln in runs_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(ledger_rows) == 8  # 2 CLI invocations * 4 rows
+    assert len(run_rows) == 2
+    assert ledger_rows[0]["forecast_id"] == run_rows[0]["forecast_id"]
     assert "origin_context" in ledger_rows[0]
     assert ledger_rows[0]["run_id"] == "test-pred"
 
-    # --no-log suppresses appending
+    # --no-log suppresses appending to both ledgers
     no_log_out = tmp_path / "out" / "nolog.csv"
     main(["--config", str(cfg_path), "--db", str(db_path), "--out", str(no_log_out), "--no-log"])
     ledger_rows_after = [json.loads(ln) for ln in ledger.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    run_rows_after = [json.loads(ln) for ln in runs_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(ledger_rows_after) == 8
+    assert len(run_rows_after) == 2
 
 
 def test_default_production_config_exists_and_loads() -> None:
