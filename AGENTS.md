@@ -58,6 +58,9 @@ Every feature and model MUST only use information available at or before forecas
 - Prefer vectorized DuckDB SQL and pandas/NumPy operations over Python loops.
 - Keep `ruff check src eval tests` and `pytest` passing on every change.
 - Never commit raw data (`data/`), secrets, or generated database files.
+- **File size limit (anti-god-class):** `src/` および `tests/` 配下の Python ファイルは **1ファイル最大 300 行以内**（空行・コメントを含む総行数）とする。
+- **Single responsibility:** 1クラス・1モジュールは単一責任を守り、責務が増えた場合は機能単位（例: raw取り込み、パネル構築、特徴量、モデル、CLI）へモジュール分割する。
+- **Automated enforcement:** `tests/test_code_quality.py` により `uv run pytest` 実行時に行数上限を自動検証する（`eval/` は保護領域のため対象外）。
 
 ## 5. Git & Commit Rules
 
