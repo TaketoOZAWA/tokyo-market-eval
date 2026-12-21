@@ -1,0 +1,35 @@
+run_id: exp-000
+name: "Naive (Last Week Same Day)"
+notes: "基準ベースライン (Persistence)"
+db_path: data/market.duckdb
+horizons: [7, 14]
+
+data:
+  items:
+    - だいこん
+    - キャベツ
+    - にんじん
+    - はくさい
+    - レタス
+    - たまねぎ
+    - じゃがいも
+    - トマト
+    - きゅうり
+    - ねぎ
+    - ほうれんそう
+    - なす
+    - ピーマン
+    - まぐろ（冷凍）
+    - 塩さけ
+
+features:
+  use_weather: false
+
+model:
+  type: naive_last_week
+
+eval:
+  min_train_days: 365
+  test_window_days: 30
+  step_days: 30
+  quantiles: [0.1, 0.5, 0.9]
