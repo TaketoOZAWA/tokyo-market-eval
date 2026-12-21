@@ -168,6 +168,7 @@ def append_forecast_log(
     config_path: Path,
     contexts: Mapping[tuple[str, str, str], dict[str, Any]],
     components_by_key: Mapping[tuple[str, int, str, str], dict[str, float]] | None = None,
+    forecast_id: str | None = None,
 ) -> Path:
     """Append forecast rows and Point-in-Time metadata to the JSONL ledger."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,14 +181,14 @@ def append_forecast_log(
         cfg_label = str(config_path)
 
     run_id = str(forecast_df["run_id"].iloc[0]) if not forecast_df.empty else "unknown"
-    forecast_id = f"{now.strftime('%Y%m%dT%H%M%S')}_{run_id}_{sha}"
+    eff_fid = forecast_id or f"{now.strftime('%Y%m%dT%H%M%S')}_{run_id}_{sha}"
 
     lines: list[str] = []
     for rec in forecast_df.to_dict(orient="records"):
         ctx_key = (str(rec["origin_date"]), str(rec["category"]), str(rec["item"]))
         comp_key = (str(rec["origin_date"]), int(rec["horizon_days"]), str(rec["category"]), str(rec["item"]))
         payload: dict[str, Any] = {
-            "forecast_id": forecast_id,
+            "forecast_id": eff_fid,
             "predicted_at": predicted_at,
             "git_sha": sha,
             "config_path": cfg_label,
