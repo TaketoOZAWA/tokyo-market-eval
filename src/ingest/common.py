@@ -15,12 +15,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 RAW_MARKET_DIR = RAW_DIR / "market"
+RAW_MARKET_RECENT_DIR = RAW_MARKET_DIR / "recent"
 RAW_WEATHER_DIR = RAW_DIR / "weather"
 PROCESSED_DIR = DATA_DIR / "processed"
 DEFAULT_DB_PATH = DATA_DIR / "market.duckdb"
 
 TOKYO_MARKET_BASE_URL = "https://www.opendata.metro.tokyo.lg.jp/shijyou"
+NIPPO_BASE_URL = "https://www.shijou-nippo.metro.tokyo.lg.jp/SN"
 OPEN_METEO_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 USER_AGENT = "tokyo-market-eval/0.1 (+https://github.com/tokyo-market-eval)"
 
 

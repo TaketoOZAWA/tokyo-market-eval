@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
+import httpx
 
 from src.ingest.common import (
     DEFAULT_DB_PATH,
@@ -31,6 +32,7 @@ from src.ingest.market_raw import (
     normalize_price_csv,
     normalize_quantity_csv,
 )
+from src.ingest.market_recent import supplement_recent_market_data
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ def fetch_and_build_market_db(
     categories: Sequence[str] = ("fresh", "fish"),
     db_path: Path = DEFAULT_DB_PATH,
     force: bool = False,
+    include_recent: bool = True,
 ) -> Path:
     """Download Tokyo market CSVs for requested range and build DuckDB tables."""
     current_fy = date_to_fiscal_year(date.today())
@@ -88,6 +91,19 @@ def fetch_and_build_market_db(
             else:
                 n = normalize_quantity_csv(conn, path, cat)
             logger.info("Loaded %s (%s/%s): %d rows", path.name, cat, kind, n)
+
+        if include_recent:
+            try:
+                n_rp, n_rq = supplement_recent_market_data(
+                    conn,
+                    start_date=start_date,
+                    end_date=end_date,
+                    categories=categories,
+                    force=force,
+                )
+                logger.info("Supplemented recent daily CSVs: prices=%d, quantities=%d", n_rp, n_rq)
+            except (httpx.HTTPError, RuntimeError) as exc:
+                logger.warning("Recent nippo supplementation failed; keeping annual CSV data only: %s", exc)
 
         build_normalized_tables(
             conn,
@@ -153,6 +169,13 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Re-download cached CSV files.",
     )
+    parser.add_argument(
+        "--no-recent",
+        dest="include_recent",
+        action="store_false",
+        default=True,
+        help="Skip supplementing post-annual-CSV open days from official daily CSVs.",
+    )
     return parser.parse_args(argv)
 
 
@@ -165,6 +188,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         categories=args.categories,
         db_path=args.db,
         force=args.force,
+        include_recent=args.include_recent,
     )
 
 

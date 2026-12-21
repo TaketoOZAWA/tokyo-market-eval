@@ -17,6 +17,7 @@ import pandas as pd
 from src.ingest.common import (
     DEFAULT_DB_PATH,
     OPEN_METEO_ARCHIVE_URL,
+    OPEN_METEO_FORECAST_URL,
     PROCESSED_DIR,
     RAW_WEATHER_DIR,
     USER_AGENT,
@@ -36,47 +37,18 @@ DAILY_VARIABLES = (
 )
 
 
-def _fetch_origin_json(
+def _get_json_with_retry(
     client: httpx.Client,
-    origin: str,
-    lat: float,
-    lon: float,
-    start_date: date,
-    end_date: date,
-    *,
-    force: bool = False,
+    url: str,
+    params: dict[str, str],
+    cache_path: Path,
+    label: str,
     max_retries: int = 5,
 ) -> dict:
-    cache_path = RAW_WEATHER_DIR / f"{origin}.json"
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-
-    if not force and not is_cache_stale(cache_path, max_age_hours=24.0):
-        try:
-            payload = json.loads(cache_path.read_text(encoding="utf-8"))
-            cached_dates = payload.get("daily", {}).get("time", [])
-            if (
-                cached_dates
-                and cached_dates[0] <= start_date.isoformat()
-                and cached_dates[-1] >= (end_date - timedelta(days=3)).isoformat()
-            ):
-                logger.info("Using cached weather for %s (%s .. %s)", origin, cached_dates[0], cached_dates[-1])
-                return payload
-        except Exception:
-            pass
-
-    params = {
-        "latitude": f"{lat:.4f}",
-        "longitude": f"{lon:.4f}",
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
-        "daily": ",".join(DAILY_VARIABLES),
-        "timezone": "Asia/Tokyo",
-    }
-
     last_exc: Exception | None = None
     for attempt in range(1, max_retries + 1):
         try:
-            resp = client.get(OPEN_METEO_ARCHIVE_URL, params=params)
+            resp = client.get(url, params=params)
             if resp.status_code in {429, 500, 502, 503, 504}:
                 raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:200]}")
             resp.raise_for_status()
@@ -84,16 +56,60 @@ def _fetch_origin_json(
             tmp = cache_path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             tmp.replace(cache_path)
-            logger.info("Fetched weather for %s (%d days)", origin, len(payload.get("daily", {}).get("time", [])))
+            logger.info("Fetched %s (%d days)", label, len(payload.get("daily", {}).get("time", [])))
             return payload
         except Exception as exc:
             last_exc = exc
             if attempt < max_retries:
                 sleep_s = min(2.0 ** attempt, 30.0)
-                logger.warning("Weather fetch failed for %s (%s). Retry %d/%d in %.1fs", origin, exc, attempt, max_retries, sleep_s)
+                logger.warning("Fetch failed for %s (%s). Retry %d/%d in %.1fs", label, exc, attempt, max_retries, sleep_s)
                 time.sleep(sleep_s)
+    raise RuntimeError(f"Failed to fetch {label}: {last_exc}")
 
-    raise RuntimeError(f"Failed to fetch weather for {origin}: {last_exc}")
+
+def _fetch_origin_json(
+    client: httpx.Client, origin: str, lat: float, lon: float,
+    start_date: date, end_date: date, *, force: bool = False, max_retries: int = 5,
+) -> dict:
+    cache_path = RAW_WEATHER_DIR / f"{origin}.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    if not force and not is_cache_stale(cache_path, max_age_hours=24.0):
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            cached = payload.get("daily", {}).get("time", [])
+            if cached and cached[0] <= start_date.isoformat() and cached[-1] >= (end_date - timedelta(days=3)).isoformat():
+                logger.info("Using cached weather for %s (%s .. %s)", origin, cached[0], cached[-1])
+                return payload
+        except Exception:
+            pass
+    params = {
+        "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
+        "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+        "daily": ",".join(DAILY_VARIABLES), "timezone": "Asia/Tokyo",
+    }
+    return _get_json_with_retry(client, OPEN_METEO_ARCHIVE_URL, params, cache_path, f"weather:{origin}", max_retries)
+
+
+def _fetch_recent_weather_json(
+    client: httpx.Client, origin: str, lat: float, lon: float,
+    end_date: date, *, force: bool = False, max_retries: int = 4,
+) -> dict:
+    cache_path = RAW_WEATHER_DIR / f"{origin}_recent.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    if not force and not is_cache_stale(cache_path, max_age_hours=6.0):
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            cached = payload.get("daily", {}).get("time", [])
+            if cached and cached[-1] >= end_date.isoformat():
+                return payload
+        except Exception:
+            pass
+    params = {
+        "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
+        "daily": ",".join(DAILY_VARIABLES), "timezone": "Asia/Tokyo",
+        "past_days": "10", "forecast_days": "1",
+    }
+    return _get_json_with_retry(client, OPEN_METEO_FORECAST_URL, params, cache_path, f"recent:{origin}", max_retries)
 
 
 def _payload_to_df(origin: str, payload: dict) -> pd.DataFrame:
@@ -132,9 +148,10 @@ def fetch_and_load_weather(
         if min_d is None or max_d is None:
             raise RuntimeError("market_daily_panel is empty; run fetch_market first.")
 
+        today = date.today()
         eff_start = start_date if start_date is not None else (min_d - timedelta(days=60))
-        safe_archive_end = date.today() - timedelta(days=5)
-        eff_end = end_date if end_date is not None else min(max_d, safe_archive_end)
+        eff_end = end_date if end_date is not None else min(max_d, today)
+        archive_end = min(eff_end, today - timedelta(days=5))
 
         rows = conn.execute(
             """
@@ -169,12 +186,21 @@ def fetch_and_load_weather(
     ) as client:
         for i, origin in enumerate(selected):
             lat, lon = ORIGIN_COORDS[origin]
-            payload = _fetch_origin_json(
-                client, origin, lat, lon, eff_start, eff_end, force=force
-            )
-            df = _payload_to_df(origin, payload)
-            if not df.empty:
-                frames.append(df)
+            if eff_start <= archive_end:
+                payload = _fetch_origin_json(client, origin, lat, lon, eff_start, archive_end, force=force)
+                df = _payload_to_df(origin, payload)
+                if not df.empty:
+                    frames.append(df)
+            if eff_end > archive_end:
+                try:
+                    recent_payload = _fetch_recent_weather_json(client, origin, lat, lon, eff_end, force=force)
+                    r_df = _payload_to_df(origin, recent_payload)
+                    if not r_df.empty:
+                        r_df = r_df.loc[(r_df["date"] > archive_end) & (r_df["date"] <= eff_end)]
+                        if not r_df.empty:
+                            frames.append(r_df)
+                except Exception as exc:
+                    logger.warning("Recent weather fetch failed for %s; falling back to archive only: %s", origin, exc)
             if i < len(selected) - 1:
                 time.sleep(0.3)
 
