@@ -11,3 +11,5 @@ Detailed per-fold and per-item diagnostics are stored in `experiments/logs/<run_
 | `exp-001` | 2026-12-21 | LightGBM (Price + Calendar) | +14d | 13.16% | 89.8 | 51.6 | 17.2 | -3.54% | 初期MLモデル (log-ratio, L1) |
 | `exp-002` | 2026-12-21 | + Origin Weather Lag Features | +7d | 9.40% | 71.2 | 38.5 | 12.7 | -2.72% | 産地気象ラグ追加 (Open-Meteo) |
 | `exp-002` | 2026-12-21 | + Origin Weather Lag Features | +14d | 12.98% | 90.3 | 51.9 | 17.2 | -4.83% | 産地気象ラグ追加 (Open-Meteo) |
+| `exp-003` | 2026-12-21 | Category-Split LGBM + Ridge Ensemble | +7d | 9.24% | 70.1 | 37.6 | 12.5 | -4.38% | カテゴリ分離・取引金額加重・LGBM+Ridge・シュリンケージ |
+| `exp-003` | 2026-12-21 | Category-Split LGBM + Ridge Ensemble | +14d | 12.80% | 87.9 | 50.2 | 16.8 | -6.17% | カテゴリ分離・取引金額加重・LGBM+Ridge・シュリンケージ |
