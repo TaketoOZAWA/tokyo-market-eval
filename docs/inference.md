@@ -17,20 +17,20 @@
 ## 2. 代表コマンド例
 
 ```bash
-# 標準15品目（exp-007）で最新日の +7d / +14d 予測を表形式で標準出力に表示
-uv run predict --config configs/exp-007.yaml
+# 標準15品目（既定: configs/production.yaml）で最新日の +7d / +14d 予測を表形式で標準出力に表示
+uv run predict
 
 # CSV ファイルへ出力（拡張子 .csv / .json から形式を自動判定）
-uv run predict --config configs/exp-007.yaml --out data/processed/forecasts.csv
+uv run predict --out data/processed/forecasts.csv
 
 # 拡大29品目（青果17＋水産12）の予測を JSON 出力
-uv run predict --config configs/exp-007-expanded.yaml --out data/processed/forecasts_29.json
+uv run predict --config configs/production_expanded.yaml --out data/processed/forecasts_29.json
 
 # 最新データの取得（市場日報CSV + Open-Meteo気象）から一括で予測を実行
-uv run predict --config configs/exp-007.yaml --refresh --out data/processed/forecasts.csv
+uv run predict --refresh --out data/processed/forecasts.csv
 
 # 過去日を基準日 t として Point-in-Time リプレイ（date > as-of の行を完全に遮断）
-uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --horizons 7
+uv run predict --as-of 2026-10-24 --horizons 7
 ```
 
 ---
@@ -39,7 +39,7 @@ uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --horizons 7
 
 | オプション | 既定値 | 説明 |
 |---|---|---|
-| `--config` | `configs/exp-007.yaml` | 使用する実験設定 YAML のパス |
+| `--config` | `configs/production.yaml` | 使用する設定 YAML のパス（現行ベストへの運用ポインタ。過去実験の再現時は `configs/exp-*.yaml` を指定） |
 | `--db` | YAML の `db_path` | 参照する DuckDB ファイルパスを上書き |
 | `--as-of` | DB 内の最新日 | 基準日（`YYYY-MM-DD`）。`date <= as-of` のみを使用して学習・推論 |
 | `--horizons` | YAML の `horizons` | 予測ホライズン（日数、複数指定可 例: `--horizons 7 14`） |
@@ -54,7 +54,7 @@ uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --horizons 7
 
 | カラム名 | 型 | 単位 | 説明 |
 |---|---|---|---|
-| `run_id` | `string` | — | 設定 YAML の `run_id`（例: `exp-007`） |
+| `run_id` | `string` | — | 設定 YAML 内の実体実験 ID（例: `exp-007`）。`production.yaml` 経由でもどの世代のモデルによる予測か追跡可能 |
 | `origin_date` | `string` | `YYYY-MM-DD` | 予測起点日 $t$ |
 | `horizon_days` | `int` | 日 | 予測ホライズン $h$（例: `7`, `14`） |
 | `target_date` | `string` | `YYYY-MM-DD` | 予測対象日 $t + h$ |
@@ -75,7 +75,7 @@ uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --horizons 7
 ### cron 呼び出し例（毎週月曜 07:00 JST）
 
 ```cron
-0 7 * * 1 cd /path/to/tokyo-market-eval && uv run predict --config configs/exp-007.yaml --refresh --out data/processed/forecasts_$(date +\%F).csv
+0 7 * * 1 cd /path/to/tokyo-market-eval && uv run predict --refresh --out data/processed/forecasts_$(date +\%F).csv
 ```
 
 - **終了コード:** 正常終了は `0`、設定エラー・DB 欠損・データ取得失敗・推論エラー時はエラーログ出力のうえ `1` を返します。

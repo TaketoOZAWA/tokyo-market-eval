@@ -119,8 +119,8 @@ uv run python -m src.ingest.fetch_weather
 # 3. ベースライン評価とリークチェックの実行
 uv run python -m eval.run_eval --config configs/baseline.yaml
 
-# 4. 最新日からの未来予測（+7d / +14d）を出力（詳細は docs/inference.md）
-uv run predict --config configs/exp-007.yaml --out data/processed/forecasts.csv
+# 4. 最新日からの未来予測（+7d / +14d）を出力（既定: configs/production.yaml、詳細は docs/inference.md）
+uv run predict --out data/processed/forecasts.csv
 
 # 5. ユニットテスト実行
 uv run pytest
