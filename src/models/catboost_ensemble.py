@@ -232,6 +232,31 @@ class CategorySplitTriEnsembleModel(BaseModel):
         base = X_pred["ffill_mid_price"].to_numpy(dtype=np.float64)
         return to_price(base, self._predict_log_return(X_pred), log_clip=self.log_clip)
 
+    def predict_components(self, X: pd.DataFrame) -> dict[str, np.ndarray]:
+        X_pred = self._prepare_frame(X, select_cols=True)
+        base = X_pred["ffill_mid_price"].to_numpy(dtype=np.float64)
+        sig_vec = self._scale_vector(X_pred)
+        shrink_vec = self._shrinkage_vector(X_pred)
+        cat_values = X_pred["category_code"].to_numpy(dtype=np.int64)
+        r_lgbm = np.zeros(len(X_pred), dtype=np.float64)
+        r_cb = np.zeros(len(X_pred), dtype=np.float64)
+        r_ridge = np.zeros(len(X_pred), dtype=np.float64)
+        for cc in np.unique(cat_values):
+            art = self._artifacts.get(int(cc))
+            if art is None:
+                continue
+            mask = cat_values == cc
+            X_sub = X_pred.loc[mask]
+            mult = shrink_vec[mask] * sig_vec[mask]
+            r_lgbm[mask] = mult * art.lgbm_model.predict(X_sub)
+            r_cb[mask] = mult * art.catboost_model.predict(X_sub)
+            r_ridge[mask] = mult * art.ridge_pipe.predict(X_sub[art.valid_num_cols])
+        return {
+            "lgbm": to_price(base, r_lgbm, log_clip=self.log_clip),
+            "catboost": to_price(base, r_cb, log_clip=self.log_clip),
+            "ridge": to_price(base, r_ridge, log_clip=self.log_clip),
+        }
+
     def predict_quantiles(
         self,
         X: pd.DataFrame,

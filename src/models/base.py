@@ -35,6 +35,10 @@ class BaseModel(ABC):
         pt = np.asarray(self.predict(X), dtype=np.float64)
         return {float(q): pt.copy() for q in quantiles}
 
+    def predict_components(self, X: pd.DataFrame) -> dict[str, np.ndarray]:
+        """Return optional per-submodel point predictions (yen/kg) for audit diagnostics."""
+        return {}
+
 
 def create_model(model_config: dict[str, Any]) -> BaseModel:
     """Instantiate a forecasting model from config dict."""
