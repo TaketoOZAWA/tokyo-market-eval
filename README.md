@@ -141,6 +141,10 @@ uv run pytest
 | `exp-005` | 2026-12-21 | + Per-Item Volatility Scaling & Dynamic Shrinkage | +14d | 12.71% | 87.8 | -6.85% | 品目別MAD正規化ターゲット＋Empirical Bayes動的シュリンケージ |
 | `exp-006` | 2026-12-21 | Category-Split LightGBMXT + CatBoost + Ridge | +7d | 9.19% | 70.2 | -4.88% | AutoGluon知見のLightGBMXT(extra_trees)採用＋MAD正規化・動的シュリンケージ |
 | `exp-006` | 2026-12-21 | Category-Split LightGBMXT + CatBoost + Ridge | +14d | 12.68% | 87.9 | -7.07% | AutoGluon知見のLightGBMXT(extra_trees)採用＋MAD正規化・動的シュリンケージ |
+| `exp-007` | 2026-12-21 | HPO-Tuned LightGBMXT + CatBoost + Ridge | +7d | 9.16% | 70.0 | -5.15% | HPO最適化(Ridge alpha=100, XT/CB正則化・深さ調整) |
+| `exp-007` | 2026-12-21 | HPO-Tuned LightGBMXT + CatBoost + Ridge | +14d | 12.65% | 87.8 | -7.29% | HPO最適化(Ridge alpha=100, XT/CB正則化・深さ調整) |
+| `exp-007-expanded` | 2026-12-21 | Expanded 29-Item Benchmark (17 Fresh + 12 Fish) | +7d | 10.32% | 1328.2 | -10.82% | 対象品目拡大(青果17+水産12)でのHPOモデル汎化検証 |
+| `exp-007-expanded` | 2026-12-21 | Expanded 29-Item Benchmark (17 Fresh + 12 Fish) | +14d | 12.70% | 1379.6 | -11.90% | 対象品目拡大(青果17+水産12)でのHPOモデル汎化検証 |
 
 ---
 
