@@ -38,6 +38,7 @@ Never weaken, bypass, or modify `eval/` to improve a score. If a bug is suspecte
      uv run eval --config configs/<experiment>.yaml --record
      ```
    - Discard or revert changes that regress primary `wMAPE` without clear justification.
+   - When an experiment sets a new best primary `wMAPE`, promote its config to `configs/production.yaml` (and `configs/production_expanded.yaml` when applicable) while keeping `run_id` intact for traceability.
    - Commit and merge accepted changes following the mandatory **GitHub Issue → PR → Merge** workflow in Section 5.
 
 ## 3. Strict Point-in-Time (Causality) Rules
