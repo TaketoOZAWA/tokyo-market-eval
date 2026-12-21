@@ -16,8 +16,11 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.models._common import (
+    compute_dynamic_shrinkage,
     compute_turnover_weights,
     enforce_non_crossing_quantiles,
+    fit_item_volatility_scales,
+    lookup_item_scales,
     normalize_weights,
     to_log_return,
     to_price,
@@ -75,6 +78,12 @@ class CategorySplitTriEnsembleModel(BaseModel):
         self.fit_quantiles = bool(cfg.get("fit_quantiles", True))
         self.quantiles = tuple(float(q) for q in cfg.get("quantiles", [0.1, 0.5, 0.9]))
         self.categorical_cols = list(cfg.get("categorical_cols", ["category_code", "item_code"]))
+        self.volatility_scaling = bool(cfg.get("volatility_scaling", False))
+        self.volatility_scale_mode = str(cfg.get("volatility_scale_mode", "mad"))
+        self.volatility_floor = float(cfg.get("volatility_floor", 0.005))
+        self.z_clip = float(cfg.get("z_clip", 6.0))
+        self.dynamic_shrinkage = bool(cfg.get("dynamic_shrinkage", False))
+        self.shrinkage_noise_scale = float(cfg.get("shrinkage_noise_scale", 0.02))
 
         self.lgbm_params = dict(DEFAULT_ENSEMBLE_LGBM_PARAMS)
         self.lgbm_params.update(cfg.get("lgbm_params", {}))
@@ -88,6 +97,8 @@ class CategorySplitTriEnsembleModel(BaseModel):
 
         self._feature_cols: list[str] = []
         self._num_cols: list[str] = []
+        self._item_scale_map: dict[int, float] = {}
+        self._default_scale: float = 1.0
         self._artifacts: dict[int, _TriCategoryArtifacts] = {}
 
     def _select_cat_features(self, X: pd.DataFrame) -> list[str]:
@@ -114,6 +125,17 @@ class CategorySplitTriEnsembleModel(BaseModel):
         turn_w = compute_turnover_weights(
             X_fit, sample_weight, clip_min=self.weight_clip_min, clip_max=self.weight_clip_max
         )
+        if self.volatility_scaling or self.dynamic_shrinkage:
+            self._item_scale_map, self._default_scale = fit_item_volatility_scales(
+                X_fit, y_log, mode=self.volatility_scale_mode, floor=self.volatility_floor
+            )
+        if self.volatility_scaling:
+            sig_tr = lookup_item_scales(X_fit, self._item_scale_map, self._default_scale)
+            target_tr = np.clip(y_log / sig_tr, -self.z_clip, self.z_clip)
+            weight_tr = turn_w * sig_tr
+        else:
+            target_tr = y_log
+            weight_tr = turn_w
         cat_values = X_fit["category_code"].to_numpy(dtype=np.int64)
 
         self._artifacts = {}
@@ -124,8 +146,8 @@ class CategorySplitTriEnsembleModel(BaseModel):
                 continue
 
             X_sub = X_fit.loc[mask]
-            y_sub = y_log[mask]
-            w_sub = normalize_weights(turn_w[mask])
+            y_sub = target_tr[mask]
+            w_sub = normalize_weights(weight_tr[mask])
 
             lgb_p = dict(self.lgbm_params)
             cb_p = dict(self.catboost_params)
@@ -170,13 +192,26 @@ class CategorySplitTriEnsembleModel(BaseModel):
 
         return self
 
+    def _scale_vector(self, X_pred: pd.DataFrame) -> np.ndarray:
+        if self.volatility_scaling:
+            return lookup_item_scales(X_pred, self._item_scale_map, self._default_scale)
+        return np.ones(len(X_pred), dtype=np.float64)
+
+    def _shrinkage_vector(self, X_pred: pd.DataFrame) -> np.ndarray:
+        if self.dynamic_shrinkage:
+            scales = lookup_item_scales(X_pred, self._item_scale_map, self._default_scale)
+            return compute_dynamic_shrinkage(
+                scales, max_shrinkage=self.shrinkage, noise_scale=self.shrinkage_noise_scale
+            )
+        return np.full(len(X_pred), self.shrinkage, dtype=np.float64)
+
     def _predict_log_return(self, X_pred: pd.DataFrame) -> np.ndarray:
         r_point = np.zeros(len(X_pred), dtype=np.float64)
         cat_values = X_pred["category_code"].to_numpy(dtype=np.int64)
         w_sum = self.lgbm_weight + self.catboost_weight + self.ridge_weight
-        wl = self.lgbm_weight / w_sum
-        wc = self.catboost_weight / w_sum
-        wr = self.ridge_weight / w_sum
+        wl, wc, wr = self.lgbm_weight / w_sum, self.catboost_weight / w_sum, self.ridge_weight / w_sum
+        sig_vec = self._scale_vector(X_pred)
+        shrink_vec = self._shrinkage_vector(X_pred)
 
         for cc in np.unique(cat_values):
             art = self._artifacts.get(int(cc))
@@ -184,10 +219,12 @@ class CategorySplitTriEnsembleModel(BaseModel):
                 continue
             mask = cat_values == cc
             X_sub = X_pred.loc[mask]
-            r_lgbm = art.lgbm_model.predict(X_sub)
-            r_cb = art.catboost_model.predict(X_sub)
-            r_ridge = art.ridge_pipe.predict(X_sub[art.valid_num_cols])
-            r_point[mask] = self.shrinkage * (wl * r_lgbm + wc * r_cb + wr * r_ridge)
+            raw_blend = (
+                wl * art.lgbm_model.predict(X_sub)
+                + wc * art.catboost_model.predict(X_sub)
+                + wr * art.ridge_pipe.predict(X_sub[art.valid_num_cols])
+            )
+            r_point[mask] = shrink_vec[mask] * sig_vec[mask] * raw_blend
         return r_point
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
@@ -206,6 +243,8 @@ class CategorySplitTriEnsembleModel(BaseModel):
         X_pred = self._prepare_frame(X, select_cols=True)
         base = X_pred["ffill_mid_price"].to_numpy(dtype=np.float64)
         r_point = self._predict_log_return(X_pred)
+        sig_vec = self._scale_vector(X_pred)
+        shrink_vec = self._shrinkage_vector(X_pred)
         cat_values = X_pred["category_code"].to_numpy(dtype=np.int64)
 
         req_qs = [float(q) for q in quantiles]
@@ -223,9 +262,10 @@ class CategorySplitTriEnsembleModel(BaseModel):
                 if qm is None:
                     continue
                 raw_q = qm.predict(X_sub)
-                r_qs[q][mask] = (
-                    r_point[mask] + (raw_q - raw_q50) if raw_q50 is not None else self.shrinkage * raw_q
-                )
+                if raw_q50 is not None:
+                    r_qs[q][mask] = r_point[mask] + sig_vec[mask] * (raw_q - raw_q50)
+                else:
+                    r_qs[q][mask] = shrink_vec[mask] * sig_vec[mask] * raw_q
 
         preds = {q: to_price(base, r_qs[q], log_clip=self.log_clip) for q in req_qs}
         return enforce_non_crossing_quantiles(preds)
