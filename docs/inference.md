@@ -1,0 +1,85 @@
+# 推論・予測実行ガイド (`uv run predict`)
+
+本ドキュメントでは、学習済み構成を用いて最新日 $t$ から $+7$ 日後・$+14$ 日後の卸売中値（円/kg）および分位点予測区間（`q10` / `q50` / `q90`）を出力する推論 CLI（[src/predict.py](../src/predict.py)）の仕様と運用手順をまとめます。
+
+> **評価ハーネスとの違い:**
+> - `uv run eval`（[eval/run_eval.py](../eval/run_eval.py)）: Walk-Forward による過去期間の精度評価・リーク検査・スコアボード記録用
+> - `uv run predict`（[src/predict.py](../src/predict.py)）: 指定基準日（デフォルトは DB 内の最新日）までの全データを厳格な Point-in-Time 条件で学習し、未来日の予測値を出力する推論用
+
+---
+
+## 1. 前提
+
+`data/market.duckdb` が構築済みであること。未構築または最新化したい場合は `--refresh` オプションを付けることで市場日報・気象データの取得から予測まで一括実行できます。
+
+---
+
+## 2. 代表コマンド例
+
+```bash
+# 標準15品目（exp-007）で最新日の +7d / +14d 予測を表形式で標準出力に表示
+uv run predict --config configs/exp-007.yaml
+
+# CSV ファイルへ出力（拡張子 .csv / .json から形式を自動判定）
+uv run predict --config configs/exp-007.yaml --out data/processed/forecasts.csv
+
+# 拡大29品目（青果17＋水産12）の予測を JSON 出力
+uv run predict --config configs/exp-007-expanded.yaml --out data/processed/forecasts_29.json
+
+# 最新データの取得（市場日報CSV + Open-Meteo気象）から一括で予測を実行
+uv run predict --config configs/exp-007.yaml --refresh --out data/processed/forecasts.csv
+
+# 過去日を基準日 t として Point-in-Time リプレイ（date > as-of の行を完全に遮断）
+uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --horizons 7
+```
+
+---
+
+## 3. CLI オプション一覧
+
+| オプション | 既定値 | 説明 |
+|---|---|---|
+| `--config` | `configs/exp-007.yaml` | 使用する実験設定 YAML のパス |
+| `--db` | YAML の `db_path` | 参照する DuckDB ファイルパスを上書き |
+| `--as-of` | DB 内の最新日 | 基準日（`YYYY-MM-DD`）。`date <= as-of` のみを使用して学習・推論 |
+| `--horizons` | YAML の `horizons` | 予測ホライズン（日数、複数指定可 例: `--horizons 7 14`） |
+| `--out` | 未指定（標準出力） | 出力ファイルパス（親ディレクトリは自動作成） |
+| `--format` | `--out` 拡張子から自動判定（未指定時は `table`） | 出力形式: `csv` / `json` / `table` |
+| `--refresh` | `false` | 推論前に市場日報CSV・Open-Meteo 気象データを最新化 |
+| `--refresh-start` | `2023-01-01` | `--refresh` 時の市場データ取得開始日 |
+
+---
+
+## 4. 出力スキーマ（CSV / JSON 共通）
+
+| カラム名 | 型 | 単位 | 説明 |
+|---|---|---|---|
+| `run_id` | `string` | — | 設定 YAML の `run_id`（例: `exp-007`） |
+| `origin_date` | `string` | `YYYY-MM-DD` | 予測起点日 $t$ |
+| `horizon_days` | `int` | 日 | 予測ホライズン $h$（例: `7`, `14`） |
+| `target_date` | `string` | `YYYY-MM-DD` | 予測対象日 $t + h$ |
+| `category` | `string` | — | カテゴリ（`fresh` / `fish`） |
+| `item` | `string` | — | 品名 |
+| `current_price` | `float` | 円/kg | 予測起点日時点の直近卸売中値（`ffill_mid_price`） |
+| `pred_price` | `float` | 円/kg | 点予測（中央値ベース） |
+| `q10` | `float` | 円/kg | 下位10%予測区間（非交差保証済み） |
+| `q50` | `float` | 円/kg | 中央値予測（非交差保証済み） |
+| `q90` | `float` | 円/kg | 上位90%予測区間（非交差保証済み） |
+| `expected_change_pct` | `float` | % | `current_price` に対する予測騰落率 |
+| `days_since_last_trade` | `int` | 日 | `origin_date` 時点で直近取引日から経過した日数（休市日は `>= 1`） |
+
+---
+
+## 5. 外部スケジューラからの連携・運用上の注意点
+
+### cron 呼び出し例（毎週月曜 07:00 JST）
+
+```cron
+0 7 * * 1 cd /path/to/tokyo-market-eval && uv run predict --config configs/exp-007.yaml --refresh --out data/processed/forecasts_$(date +\%F).csv
+```
+
+- **終了コード:** 正常終了は `0`、設定エラー・DB 欠損・データ取得失敗・推論エラー時はエラーログ出力のうえ `1` を返します。
+- **データ公開ラグ:**
+  - 東京都中央卸売市場日報 CSV（当年度分）は `--refresh` 時にローカルキャッシュが 24 時間以上経過していれば再取得します。
+  - Open-Meteo Historical Archive API は直近約 5 日分の確定値にラグがあるため、最新数日は因果的な Forward Fill で補完されます。
+- **Point-in-Time 保証:** `--as-of` を指定すると、`market_daily_panel`・`item_daily_origins`・`weather_daily` の3テーブルすべてを特徴量生成前に `date <= as-of` で遮断し、学習ターゲットも `target_date <= as-of` のみに制限します。
