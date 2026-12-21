@@ -31,6 +31,7 @@ dev = [
 
 [project.scripts]
 eval = "eval.run_eval:main"
+predict = "src.predict:main"
 
 [build-system]
 requires = ["hatchling"]

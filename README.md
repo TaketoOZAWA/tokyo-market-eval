@@ -82,11 +82,13 @@ tokyo-market-eval/
 ├── AGENTS.md                 # AIエージェント用の詳細開発規約・ループ手順
 ├── pyproject.toml            # 依存関係管理 (uv)
 ├── configs/                  # 実験設定・対象品目リスト (YAML)
+├── docs/                     # 運用・推論ガイド (inference.md 等)
 ├── data/                     # .gitignore対象 (raw / processed / market.duckdb)
 ├── src/
 │   ├── ingest/               # 市場日報CSV・Open-Meteo取得および正規化パイプライン
 │   ├── features/             # 特徴量生成モジュール（探索領域）
-│   └── models/               # 学習・推論モジュール（探索領域）
+│   ├── models/               # 学習・推論モジュール（探索領域）
+│   └── predict.py            # 未来価格予測CLI（uv run predict）
 ├── eval/
 │   ├── split.py              # Walk-Forward 時系列分割（保護領域）
 │   ├── metrics.py            # wMAPE / RMSE / Pinball Loss 算出（保護領域）
@@ -117,7 +119,10 @@ uv run python -m src.ingest.fetch_weather
 # 3. ベースライン評価とリークチェックの実行
 uv run python -m eval.run_eval --config configs/baseline.yaml
 
-# 4. ユニットテスト実行
+# 4. 最新日からの未来予測（+7d / +14d）を出力（詳細は docs/inference.md）
+uv run predict --config configs/exp-007.yaml --out data/processed/forecasts.csv
+
+# 5. ユニットテスト実行
 uv run pytest
 ```
 
