@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from src.models import create_model
+from src.models.catboost_ensemble import CategorySplitTriEnsembleModel
 from src.models.ensemble import CategorySplitEnsembleModel
 
 
@@ -80,8 +82,6 @@ def test_category_split_ensemble_small_category_fallback() -> None:
     )
     model.fit(X, y, sample_weight=w)
     pred = model.predict(X)
-
-    # Category 1 had < 50 training rows so it must fall back to persistence (ffill_mid_price)
     cat1_mask = X["category_code"].to_numpy() == 1
     np.testing.assert_allclose(pred[cat1_mask], X.loc[cat1_mask, "ffill_mid_price"].to_numpy())
 
@@ -94,9 +94,59 @@ def test_category_split_ensemble_determinism() -> None:
     }
     m1 = CategorySplitEnsembleModel(cfg).fit(X, y, sample_weight=w)
     m2 = CategorySplitEnsembleModel(cfg).fit(X, y, sample_weight=w)
-
     np.testing.assert_allclose(m1.predict(X), m2.predict(X))
     q1 = m1.predict_quantiles(X)
     q2 = m2.predict_quantiles(X)
     for q in (0.1, 0.5, 0.9):
         np.testing.assert_allclose(q1[q], q2[q])
+
+
+def test_tri_ensemble_fit_predict_quantiles_and_no_artifacts() -> None:
+    X, y, w = _make_model_data(n_cat0=120, n_cat1=120)
+    model = create_model(
+        {
+            "type": "category_split_tri_ensemble",
+            "lgbm_params": {"n_estimators": 25, "min_child_samples": 10},
+            "small_lgbm_params": {"n_estimators": 15, "min_child_samples": 10},
+            "catboost_params": {"iterations": 25, "depth": 3},
+            "small_catboost_params": {"iterations": 15, "depth": 3},
+        }
+    )
+    assert isinstance(model, CategorySplitTriEnsembleModel)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model.fit(X, y, sample_weight=w)
+    imputer_warns = [wm for wm in caught if "Skipping features without any observed values" in str(wm.message)]
+    assert not imputer_warns
+    assert not Path("catboost_info").exists()
+
+    pred = model.predict(X)
+    assert pred.shape == (len(X),)
+    assert np.all(np.isfinite(pred))
+    assert np.all(pred > 0)
+
+    q_preds = model.predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))
+    assert set(q_preds.keys()) == {0.1, 0.5, 0.9}
+    assert np.all(q_preds[0.1] <= q_preds[0.5])
+    assert np.all(q_preds[0.5] <= q_preds[0.9])
+
+
+def test_tri_ensemble_fallback_and_determinism() -> None:
+    X_fb, y_fb, w_fb = _make_model_data(n_cat0=120, n_cat1=10)
+    cfg = {
+        "min_category_samples": 50,
+        "lgbm_params": {"n_estimators": 20, "min_child_samples": 10, "random_state": 42},
+        "small_lgbm_params": {"n_estimators": 15, "min_child_samples": 10},
+        "catboost_params": {"iterations": 20, "depth": 3, "random_seed": 42},
+        "small_catboost_params": {"iterations": 15, "depth": 3},
+    }
+    m_fb = CategorySplitTriEnsembleModel(cfg).fit(X_fb, y_fb, sample_weight=w_fb)
+    pred_fb = m_fb.predict(X_fb)
+    cat1_mask = X_fb["category_code"].to_numpy() == 1
+    np.testing.assert_allclose(pred_fb[cat1_mask], X_fb.loc[cat1_mask, "ffill_mid_price"].to_numpy())
+
+    X, y, w = _make_model_data(n_cat0=100, n_cat1=100)
+    m1 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
+    m2 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
+    np.testing.assert_allclose(m1.predict(X), m2.predict(X))
