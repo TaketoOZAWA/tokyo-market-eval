@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from src.models import create_model
+from src.models._common import compute_dynamic_shrinkage, fit_item_volatility_scales
 from src.models.catboost_ensemble import CategorySplitTriEnsembleModel
 from src.models.ensemble import CategorySplitEnsembleModel
 
@@ -150,3 +151,61 @@ def test_tri_ensemble_fallback_and_determinism() -> None:
     m1 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
     m2 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
     np.testing.assert_allclose(m1.predict(X), m2.predict(X))
+
+
+def test_volatility_scales_and_dynamic_shrinkage_helpers() -> None:
+    X = pd.DataFrame({"item_code": [0] * 20 + [1] * 20})
+    y_log = np.concatenate([np.full(20, 0.008), np.full(20, 0.15)])
+    scale_map, default_s = fit_item_volatility_scales(X, y_log, mode="mad")
+    assert scale_map[0] < scale_map[1]
+    assert default_s > scale_map[0]
+
+    lam = compute_dynamic_shrinkage(
+        np.array([scale_map[0], scale_map[1]]),
+        max_shrinkage=0.85,
+        noise_scale=0.02,
+    )
+    assert 0.0 < lam[0] < lam[1] <= 0.85
+    assert lam[0] < 0.20
+    assert lam[1] > 0.80
+
+
+def test_tri_ensemble_volatility_scaling_and_dynamic_shrinkage() -> None:
+    X, y, w = _make_model_data(n_cat0=150, n_cat1=150)
+    # Make category 1 much lower volatility than category 0
+    base = X["ffill_mid_price"].to_numpy()
+    cat1_mask = X["category_code"].to_numpy() == 1
+    y = np.where(cat1_mask, base * np.exp(0.005 * np.sin(np.arange(len(y)))), y)
+
+    cfg = {
+        "volatility_scaling": True,
+        "volatility_scale_mode": "mad",
+        "dynamic_shrinkage": True,
+        "shrinkage": 0.85,
+        "shrinkage_noise_scale": 0.02,
+        "lgbm_params": {"n_estimators": 25, "min_child_samples": 10, "random_state": 42},
+        "small_lgbm_params": {"n_estimators": 15, "min_child_samples": 10},
+        "catboost_params": {
+            "loss_function": "Huber:delta=1.0",
+            "iterations": 25,
+            "depth": 3,
+            "random_seed": 42,
+        },
+        "small_catboost_params": {"iterations": 15, "depth": 3},
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        m1 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
+    assert not [wm for wm in caught if "Skipping features without any observed values" in str(wm.message)]
+    assert not Path("catboost_info").exists()
+
+    p1 = m1.predict(X)
+    assert np.all(np.isfinite(p1)) and np.all(p1 > 0)
+    q1 = m1.predict_quantiles(X, quantiles=(0.1, 0.5, 0.9))
+    assert np.all(q1[0.1] <= q1[0.5]) and np.all(q1[0.5] <= q1[0.9])
+
+    rel_width = (q1[0.9] - q1[0.1]) / base
+    assert float(np.mean(rel_width[cat1_mask])) < float(np.mean(rel_width[~cat1_mask]))
+
+    m2 = CategorySplitTriEnsembleModel(cfg).fit(X, y, sample_weight=w)
+    np.testing.assert_allclose(p1, m2.predict(X))
