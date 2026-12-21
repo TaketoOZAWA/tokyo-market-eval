@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from src.audit.diagnose import evaluate_forecast_records, load_audit_tables
+from src.audit.process_audit import audit_process_runs
+from src.audit.provenance import default_runs_path, load_run_logs
 from src.audit.store import default_log_path, load_forecast_log
 from src.audit.summary import build_audit_summary
 from src.ingest.common import DEFAULT_DB_PATH
@@ -42,6 +44,47 @@ def _fmt_evidence(ev: dict[str, Any]) -> str:
     return ", ".join(parts) if parts else "—"
 
 
+def _render_process_section(pa: dict[str, Any]) -> list[str]:
+    pc = pa["counts"]
+    eval_ok = "OK" if pa["eval_integrity_ok"] else f"MISMATCH ({len(pa['mismatched_eval_runs'])}件)"
+    lines = [
+        "## プロセス・コード監査",
+        "",
+        f"- **実行件数:** 合計 {pc['n_runs']} / 成功 {pc['n_success']} / 失敗 {pc['n_failed']} / "
+        f"dirty実行 {pc['n_dirty_runs']} / 因果・整合違反 {pc['n_causality_failures']} / 高欠損実行 {pc['n_high_nan_runs']}",
+        f"- **保護領域 `eval/` 整合性:** `{eval_ok}`（現行 SHA8: `{pa['current_eval_sha8']}`）",
+    ]
+    lr = pa.get("latest_run")
+    if lr:
+        warns = ", ".join(f"`{w}`" for w in lr["warnings"]) if lr["warnings"] else "なし"
+        lines.append(
+            f"- **最新実行:** `{lr['forecast_id']}` (`{lr['status']}`, git=`{lr['git_sha']}`, dirty=`{lr['git_dirty']}`, "
+            f"cfg=`{lr['config_sha8']}`, data=`{lr['data_fingerprint8']}`, 所要 {_fmt_num(lr['duration_sec'], 2)}s, 警告: {warns})"
+        )
+    if pa.get("drift_events"):
+        lines.extend(["", "| 変更前 → 変更後 | 変更 `src/` 層 | config | feature | backfill |", "|---|---|---|---|---|"])
+        for ev in pa["drift_events"][-10:]:
+            layers = ", ".join(f"`{x}`" for x in ev["changed_src_layers"]) or "—"
+            lines.append(
+                f"| `{ev['from_git_sha']}` → `{ev['to_git_sha']}` | {layers} | "
+                f"`{ev['config_changed']}` | `{ev['feature_schema_changed']}` | `{ev['data_backfill_detected']}` |"
+            )
+    if pa.get("by_code_version"):
+        lines.extend(["", "| `git_sha` | `config` | N | wMAPE | 対Naive | 80%カバー率 |", "|---|---|---:|---:|---:|---:|"])
+        for r in pa["by_code_version"]:
+            vs_n = f"{r['vs_naive_pct']:+.2f}%" if r["vs_naive_pct"] is not None else "—"
+            lines.append(
+                f"| `{r['git_sha']}` | `{r['config_sha8']}` | {r['n']} | {_fmt_pct(r['wmape'])} | {vs_n} | {_fmt_pct(r['coverage_80'])} |"
+            )
+    if pa.get("failed_runs"):
+        lines.extend(["", "### 失敗実行一覧", ""])
+        for fr in pa["failed_runs"]:
+            err = fr.get("error") or {}
+            lines.append(f"- `{fr['forecast_id']}` ({fr['started_at']}) stage=`{fr['failed_stage']}`: `{err.get('type')}: {err.get('message')}`")
+    lines.append("")
+    return lines
+
+
 def render_markdown_report(summary: dict[str, Any]) -> str:
     """Render an audit summary dict as a concise Japanese Markdown report."""
     c = summary["counts"]
@@ -53,8 +96,14 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
         f"- **件数:** 合計 {c['n_total']} / 採点済 {c['n_evaluated']} / 未確定 {c['n_pending']} / 休市日 {c['n_market_closed']} / 要注意ミス {c['n_flagged']}",
         "",
     ]
+    if summary.get("process_audit"):
+        lines.extend(_render_process_section(summary["process_audit"]))
     if c["n_evaluated"] == 0:
         lines.extend(["## 状態", "", "採点可能な開市日実績がまだ揃っていません。次回DB更新後に `uv run audit` を再実行してください。", ""])
+        if summary.get("recommendations"):
+            lines.extend(["## 改善アクション候補", ""])
+            lines.extend(f"- {rec}" for rec in summary["recommendations"])
+            lines.append("")
         return "\n".join(lines)
 
     lines.extend([
@@ -128,6 +177,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Audit logged wholesale price forecasts against actuals.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="DuckDB path.")
     parser.add_argument("--log-path", type=Path, default=None, help="Forecast JSONL ledger path.")
+    parser.add_argument("--runs-path", type=Path, default=None, help="Process audit runs.jsonl path.")
     parser.add_argument("--run-id", type=str, default=None, help="Filter by run_id.")
     parser.add_argument("--horizon", type=int, default=None, help="Filter by horizon_days.")
     parser.add_argument("--error-threshold", type=float, default=0.15, help="Flag threshold for |APE|.")
@@ -152,22 +202,33 @@ def main(argv: Sequence[str] | None = None) -> None:
             fetch_and_load_weather(db_path=args.db)
 
         log_path = args.log_path or default_log_path(args.db)
-        records = load_forecast_log(
-            log_path,
-            dedupe=not args.all_runs,
-            run_id=args.run_id,
-            horizon=args.horizon,
+        runs_path = args.runs_path or default_runs_path(log_path)
+        run_logs = load_run_logs(runs_path, run_id=args.run_id)
+        if not log_path.exists() and not run_logs:
+            raise FileNotFoundError(
+                f"Neither forecast log ({log_path}) nor process log ({runs_path}) exists. Run `uv run predict` first."
+            )
+        records = (
+            load_forecast_log(log_path, dedupe=not args.all_runs, run_id=args.run_id, horizon=args.horizon)
+            if log_path.exists()
+            else []
         )
-        panel_df, weather_df, origins_df, db_max_date = load_audit_tables(args.db)
-        evaluated = evaluate_forecast_records(
-            records,
-            panel_df,
-            weather_df,
-            origins_df,
-            db_max_date=db_max_date,
-            error_threshold=args.error_threshold,
-        )
+        if args.db.exists():
+            panel_df, weather_df, origins_df, db_max_date = load_audit_tables(args.db)
+            evaluated = evaluate_forecast_records(
+                records, panel_df, weather_df, origins_df,
+                db_max_date=db_max_date, error_threshold=args.error_threshold,
+            )
+        elif not records:
+            db_max_date, evaluated = date.today(), []
+        else:
+            raise FileNotFoundError(f"DuckDB not found at {args.db}.")
         summary = build_audit_summary(evaluated, db_max_date=db_max_date, error_threshold=args.error_threshold)
+        process_audit = audit_process_runs(run_logs, evaluated)
+        summary["process_audit"] = process_audit
+        for rec in process_audit["process_recommendations"]:
+            if rec not in summary["recommendations"]:
+                summary["recommendations"].append(rec)
         md_text = render_markdown_report(summary)
 
         if not args.no_save:
