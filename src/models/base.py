@@ -56,4 +56,8 @@ def create_model(model_config: dict[str, Any]) -> BaseModel:
         from src.models.ensemble import CategorySplitEnsembleModel
 
         return CategorySplitEnsembleModel(model_config)
+    if model_type == "category_split_tri_ensemble":
+        from src.models.catboost_ensemble import CategorySplitTriEnsembleModel
+
+        return CategorySplitTriEnsembleModel(model_config)
     raise ValueError(f"Unknown model type: {model_type!r}")
