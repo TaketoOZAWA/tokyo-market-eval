@@ -153,7 +153,6 @@ uv run pytest
 - [x] **Phase 1 (Data & Harness):** 市場日報CSVの自動取得・Forward Fill整形・DuckDB格納 + 固定評価ハーネス実装
 - [x] **Phase 2 (Baseline & AI Loop):** ナイーブ予測・LightGBMベースライン構築、`AGENTS.md` 整備
 - [x] **Phase 3 (Weather & Supply):** 産地マッピング＋Open-Meteo気象データ結合、産地加重気象ラグ特徴量の追加
-- [ ] **Phase 4 (Live OOS):** GitHub Actions による週次自動予測＆確定値とのOOS自動採点ダッシュボード公開
 
 ---
 
