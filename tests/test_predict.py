@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.predict import OUTPUT_COLUMNS, generate_forecasts, main
+from src.ingest.common import PROJECT_ROOT
+from src.predict import OUTPUT_COLUMNS, _parse_args, generate_forecasts, main
 
 
 def _build_synthetic_db(db_path: Path, n_days: int = 100) -> Path:
@@ -171,3 +172,14 @@ def test_cli_csv_and_json_output(tmp_path: Path) -> None:
     records = json.loads(json_out.read_text(encoding="utf-8"))
     assert len(records) == 4
     assert tuple(records[0].keys()) == OUTPUT_COLUMNS
+
+
+def test_default_production_config_exists_and_loads() -> None:
+    expected = PROJECT_ROOT / "configs" / "production.yaml"
+    assert _parse_args([]).config == expected
+    for name in ("production.yaml", "production_expanded.yaml"):
+        cfg_path = PROJECT_ROOT / "configs" / name
+        assert cfg_path.exists()
+        cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+        assert cfg.get("run_id")
+        assert cfg.get("model", {}).get("type")

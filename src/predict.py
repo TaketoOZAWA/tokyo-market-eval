@@ -1,10 +1,10 @@
 """Point-in-Time inference CLI for generating future wholesale market price forecasts.
 
 Usage:
-    uv run predict --config configs/exp-007.yaml
-    uv run predict --config configs/exp-007.yaml --out data/processed/forecasts.csv
-    uv run predict --config configs/exp-007.yaml --as-of 2026-10-24 --format json
-    uv run predict --config configs/exp-007.yaml --refresh --out data/processed/forecasts.csv
+    uv run predict
+    uv run predict --out data/processed/forecasts.csv
+    uv run predict --as-of 2026-10-24 --format json
+    uv run predict --refresh --out data/processed/forecasts.csv
 """
 
 from __future__ import annotations
@@ -258,7 +258,7 @@ def write_forecasts(df: pd.DataFrame, *, out_path: Path | None = None, fmt: str 
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate Point-in-Time wholesale price forecasts.")
-    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "exp-007.yaml")
+    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "production.yaml")
     parser.add_argument("--db", type=Path, default=None, help="Override DuckDB path.")
     parser.add_argument("--as-of", type=date.fromisoformat, default=None, help="Cutoff date (YYYY-MM-DD).")
     parser.add_argument("--horizons", nargs="+", type=int, default=None, help="Forecast horizons in days.")
