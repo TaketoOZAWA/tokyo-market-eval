@@ -47,6 +47,8 @@ uv run predict --as-of 2026-10-24 --horizons 7
 | `--format` | `--out` 拡張子から自動判定（未指定時は `table`） | 出力形式: `csv` / `json` / `table` |
 | `--refresh` | `false` | 推論前に市場日報CSV・Open-Meteo 気象データを最新化 |
 | `--refresh-start` | `2023-01-01` | `--refresh` 時の市場データ取得開始日 |
+| `--log-path` | `<dbの親>/forecasts/history.jsonl` | 予測ログ追記先 JSONL ファイルのパス |
+| `--no-log` | `false` | 予測ログの自動追記を無効化 |
 
 ---
 
@@ -70,7 +72,34 @@ uv run predict --as-of 2026-10-24 --horizons 7
 
 ---
 
-## 5. 外部スケジューラからの連携・運用上の注意点
+## 5. 予測ログの蓄積と事後監査 (`uv run audit`)
+
+`uv run predict` は既定で、予測値・予測区間・構成モデル別内訳（`lgbm` / `catboost` / `ridge`）・`git_sha`・予測起点時点の Point-in-Time コンテキスト（直近 7/28 日入荷量平均、価格標準偏差、主産地構成比、直近気象）を `data/forecasts/history.jsonl` へ自動追記します。
+
+次回 DB 更新後に `uv run audit` を実行すると、`target_date` の開市日実績と突合して採点・原因分類を行い、`data/forecasts/audit_latest.md` と `audit_latest.json` を出力します（休市日は `market_closed` として誤差指標から除外）。
+
+```bash
+# DB を最新化してから過去予測を採点・原因監査
+uv run audit --refresh
+
+# 既存 DB で採点・監査（特定 run_id / ホライズンに絞る場合）
+uv run audit --run-id exp-007 --horizon 7
+```
+
+| 原因タグ | 意味 | 判定目安（`(origin_date, target_date]` の実績変化） |
+|---|---|---|
+| `supply_shock` | 入荷量急変 | 対象日入荷量の対 28 日平均変化が `±30%` 以上、または期間平均が `±25%` 以上 |
+| `weather_shock` | 天候急変 | 産地加重の気温差が `±4.0℃` 以上、期間降水合計 `50mm` 以上、または日照比 `0.50` 以下 |
+| `origin_shift` | 産地構成変化 | 主産地シェアの全変動距離（TV 距離）が `0.35` 以上 |
+| `model_bias` | モデル要因 | 上記の外生要因がない状態で `|APE| >= 15%` または `q10–q90` 区間外 |
+| `interval_miss` | 区間逸脱 | `q10–q90` 区間の外側に着地 |
+| `market_closed` | 休市日 | 対象日が休市日（採点対象外） |
+
+レポート末尾の「改善アクション候補」および構成モデル別 `wMAPE` 比較は、そのまま `AGENTS.md` の改善ループ（Step 1: Hypothesize）の入力として活用できます。
+
+---
+
+## 6. 外部スケジューラからの連携・運用上の注意点
 
 ### cron 呼び出し例（毎週月曜 07:00 JST）
 

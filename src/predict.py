@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from src.audit.store import append_forecast_log, default_log_path, extract_origin_contexts
 from src.features import build_features
 from src.ingest.common import DEFAULT_DB_PATH, PROJECT_ROOT
 from src.models import create_model
@@ -143,15 +144,9 @@ def assemble_training_frame(
 
 
 def _forecast_one_horizon(
-    panel_df: pd.DataFrame,
-    weather_df: pd.DataFrame | None,
-    origins_df: pd.DataFrame | None,
-    *,
-    run_id: str,
-    horizon: int,
-    as_of: date,
-    feature_cfg: dict[str, Any],
-    model_cfg: dict[str, Any],
+    panel_df: pd.DataFrame, weather_df: pd.DataFrame | None, origins_df: pd.DataFrame | None,
+    *, run_id: str, horizon: int, as_of: date, feature_cfg: dict[str, Any],
+    model_cfg: dict[str, Any], components_out: dict[tuple[str, int, str, str], dict[str, float]] | None = None,
 ) -> pd.DataFrame:
     feat_df, feat_cols = build_features(panel_df, weather_df, origins_df, feature_cfg, horizon)
     train_df = assemble_training_frame(panel_df, feat_df, horizon, as_of)
@@ -176,34 +171,33 @@ def _forecast_one_horizon(
     cur = latest["ffill_mid_price"].to_numpy(dtype=np.float64)
     origin_dt = pd.to_datetime(latest["date"])
     target_dt = origin_dt + np.timedelta64(horizon, "D")
-    return pd.DataFrame(
-        {
-            "run_id": run_id,
-            "origin_date": origin_dt.dt.strftime("%Y-%m-%d").values,
-            "horizon_days": horizon,
-            "target_date": target_dt.dt.strftime("%Y-%m-%d").values,
-            "category": latest["category"].astype(str).values,
-            "item": latest["item"].astype(str).values,
-            "current_price": np.round(cur, 1),
-            "pred_price": np.round(pred, 1),
-            "q10": np.round(np.asarray(q_preds[0.1], dtype=np.float64), 1),
-            "q50": np.round(np.asarray(q_preds[0.5], dtype=np.float64), 1),
-            "q90": np.round(np.asarray(q_preds[0.9], dtype=np.float64), 1),
-            "expected_change_pct": np.round((pred / cur - 1.0) * 100.0, 2),
-            "days_since_last_trade": pd.to_numeric(latest["days_since_last_trade"], errors="coerce")
-            .fillna(0)
-            .astype(int)
-            .values,
-        }
-    )
+    origin_strs = origin_dt.dt.strftime("%Y-%m-%d").values
+    cats = latest["category"].astype(str).values
+    items = latest["item"].astype(str).values
+    if components_out is not None:
+        comp_preds = model.predict_components(latest[feat_cols])
+        for i in range(len(latest)):
+            if comp_preds:
+                components_out[(str(origin_strs[i]), horizon, str(cats[i]), str(items[i]))] = {
+                    k: round(float(v[i]), 1) for k, v in comp_preds.items() if np.isfinite(float(v[i]))
+                }
+    return pd.DataFrame({
+        "run_id": run_id, "origin_date": origin_strs, "horizon_days": horizon,
+        "target_date": target_dt.dt.strftime("%Y-%m-%d").values,
+        "category": cats, "item": items,
+        "current_price": np.round(cur, 1), "pred_price": np.round(pred, 1),
+        "q10": np.round(np.asarray(q_preds[0.1], dtype=np.float64), 1),
+        "q50": np.round(np.asarray(q_preds[0.5], dtype=np.float64), 1),
+        "q90": np.round(np.asarray(q_preds[0.9], dtype=np.float64), 1),
+        "expected_change_pct": np.round((pred / cur - 1.0) * 100.0, 2),
+        "days_since_last_trade": pd.to_numeric(latest["days_since_last_trade"], errors="coerce")
+        .fillna(0).astype(int).values,
+    })
 
 
 def generate_forecasts(
-    config_path: Path,
-    *,
-    db_path: Path | None = None,
-    as_of: date | None = None,
-    horizons: Sequence[int] | None = None,
+    config_path: Path, *, db_path: Path | None = None, as_of: date | None = None,
+    horizons: Sequence[int] | None = None, log_path: Path | None = None,
 ) -> pd.DataFrame:
     """Train configured model strictly up to as_of and forecast future horizons."""
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -223,11 +217,11 @@ def generate_forecasts(
     eff_as_of = as_of if as_of is not None else panel_df["date"].max().date()
     feature_cfg = dict(config.get("features", {}))
     model_cfg = dict(config.get("model", {"type": "naive_last_week"}))
+    comp_map: dict[tuple[str, int, str, str], dict[str, float]] = {}
     frames = [
         _forecast_one_horizon(
-            panel_df, weather_df, origins_df,
-            run_id=run_id, horizon=h, as_of=eff_as_of,
-            feature_cfg=feature_cfg, model_cfg=model_cfg,
+            panel_df, weather_df, origins_df, run_id=run_id, horizon=h, as_of=eff_as_of,
+            feature_cfg=feature_cfg, model_cfg=model_cfg, components_out=comp_map,
         )
         for h in eff_horizons
     ]
@@ -235,7 +229,12 @@ def generate_forecasts(
     if not non_empty:
         raise RuntimeError(f"No forecasts generated as_of={eff_as_of}.")
     result = pd.concat(non_empty, ignore_index=True).loc[:, list(OUTPUT_COLUMNS)]
-    return result.sort_values(["horizon_days", "category", "item"]).reset_index(drop=True)
+    result = result.sort_values(["horizon_days", "category", "item"]).reset_index(drop=True)
+    if log_path is not None:
+        contexts = extract_origin_contexts(panel_df, weather_df, origins_df, result)
+        append_forecast_log(log_path, result, config_path=config_path, contexts=contexts, components_by_key=comp_map)
+        logger.info("Appended %d forecast rows to %s", len(result), log_path)
+    return result
 
 
 def write_forecasts(df: pd.DataFrame, *, out_path: Path | None = None, fmt: str | None = None) -> None:
@@ -266,6 +265,8 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--format", choices=["csv", "json", "table"], default=None, dest="fmt")
     parser.add_argument("--refresh", action="store_true", help="Refresh market and weather data first.")
     parser.add_argument("--refresh-start", type=date.fromisoformat, default=date(2023, 1, 1))
+    parser.add_argument("--log-path", type=Path, default=None, help="Forecast JSONL ledger path.")
+    parser.add_argument("--no-log", action="store_true", help="Skip appending predictions to the ledger.")
     return parser.parse_args(argv)
 
 
@@ -273,14 +274,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parse_args(argv)
     try:
+        eff_db = args.db if args.db is not None else DEFAULT_DB_PATH
         if args.refresh:
             from src.ingest.fetch_market import fetch_and_build_market_db
             from src.ingest.fetch_weather import fetch_and_load_weather
 
-            eff_db = args.db if args.db is not None else DEFAULT_DB_PATH
             fetch_and_build_market_db(args.refresh_start, date.today(), db_path=eff_db)
             fetch_and_load_weather(db_path=eff_db)
-        df = generate_forecasts(args.config, db_path=args.db, as_of=args.as_of, horizons=args.horizons)
+        if args.db is None and args.log_path is None:
+            cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+            cfg_db = Path(cfg.get("db_path", DEFAULT_DB_PATH))
+            eff_db = cfg_db if cfg_db.is_absolute() else (PROJECT_ROOT / cfg_db)
+        eff_log = None if args.no_log else (args.log_path or default_log_path(eff_db))
+        df = generate_forecasts(args.config, db_path=args.db, as_of=args.as_of, horizons=args.horizons, log_path=eff_log)
         write_forecasts(df, out_path=args.out, fmt=args.fmt)
     except Exception as exc:
         logger.error("Prediction failed: %s", exc)
