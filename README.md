@@ -137,6 +137,8 @@ uv run pytest
 | `exp-003` | 2026-12-21 | Category-Split LGBM + Ridge Ensemble | +14d | 12.80% | 87.9 | -6.17% | カテゴリ分離・取引金額加重・LGBM+Ridge・シュリンケージ |
 | `exp-004` | 2026-12-21 | Category-Split LGBM + CatBoost + Ridge | +7d | 9.21% | 69.8 | -4.65% | CatBoost(Huber, one_hot)追加の3種アンサンブル |
 | `exp-004` | 2026-12-21 | Category-Split LGBM + CatBoost + Ridge | +14d | 12.75% | 87.4 | -6.55% | CatBoost(Huber, one_hot)追加の3種アンサンブル |
+| `exp-005` | 2026-12-21 | + Per-Item Volatility Scaling & Dynamic Shrinkage | +7d | 9.21% | 70.2 | -4.68% | 品目別MAD正規化ターゲット＋Empirical Bayes動的シュリンケージ |
+| `exp-005` | 2026-12-21 | + Per-Item Volatility Scaling & Dynamic Shrinkage | +14d | 12.71% | 87.8 | -6.85% | 品目別MAD正規化ターゲット＋Empirical Bayes動的シュリンケージ |
 
 ---
 
