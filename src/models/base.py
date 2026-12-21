@@ -52,4 +52,8 @@ def create_model(model_config: dict[str, Any]) -> BaseModel:
         from src.models.lgbm import LGBMPriceModel
 
         return LGBMPriceModel(model_config)
+    if model_type == "category_split_ensemble":
+        from src.models.ensemble import CategorySplitEnsembleModel
+
+        return CategorySplitEnsembleModel(model_config)
     raise ValueError(f"Unknown model type: {model_type!r}")
