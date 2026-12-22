@@ -1,6 +1,7 @@
 """Live out-of-sample forecast logging and post-hoc audit diagnostics."""
 
 from src.audit.diagnose import evaluate_forecast_records, load_audit_tables
+from src.audit.ma_eval import build_ma_evaluation, compute_causal_ma_lookup
 from src.audit.process_audit import audit_process_runs
 from src.audit.provenance import (
     RunTracker,
@@ -24,7 +25,9 @@ __all__ = [
     "append_run_log",
     "audit_process_runs",
     "build_audit_summary",
+    "build_ma_evaluation",
     "collect_code_provenance",
+    "compute_causal_ma_lookup",
     "default_log_path",
     "default_runs_path",
     "evaluate_forecast_records",

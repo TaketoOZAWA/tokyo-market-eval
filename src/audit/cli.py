@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from src.audit.diagnose import evaluate_forecast_records, load_audit_tables
+from src.audit.ma_eval import build_ma_evaluation
 from src.audit.process_audit import audit_process_runs
 from src.audit.provenance import default_runs_path, load_run_logs
 from src.audit.store import default_log_path, load_forecast_log
@@ -85,6 +86,34 @@ def _render_process_section(pa: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _render_ma_section(ma_eval: dict[str, Any]) -> list[str]:
+    if not ma_eval.get("by_horizon"):
+        return []
+    lines = [
+        f"## 移動平均観点での評価（Best MA: `{ma_eval['best_ma_label']}` / 局面: `{ma_eval['regime_pair']}`）",
+        "",
+        "| Horizon | N | モデル wMAPE | Best MA (EMA2d) | 対EMA2d | 方向的中率 | 3%超変動的中 | 5日線上下 | 25日線上下 |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for h, st in ma_eval["by_horizon"].items():
+        vs_e = f"{st['vs_best_ma_pct']:+.2f}%" if st["vs_best_ma_pct"] is not None else "—"
+        lines.append(
+            f"| `+{h}d` | {st['n']} | {_fmt_pct(st['model_wmape'])} | {_fmt_pct(st['best_ma_wmape'])} | {vs_e} | "
+            f"{_fmt_pct(st['dir_acc'])} | {_fmt_pct(st['dir_acc_move_3pct'])} | "
+            f"{_fmt_pct(st['above_ma5t_acc'])} | {_fmt_pct(st['above_ma25t_acc'])} |"
+        )
+    if ma_eval.get("by_trend_regime"):
+        lines.extend(["", "| 局面 | N | モデル wMAPE | Naive | Best MA (EMA2d) | 対EMA2d |", "|---|---:|---:|---:|---:|---:|"])
+        for reg, st in ma_eval["by_trend_regime"].items():
+            vs_e = f"{st['vs_best_ma_pct']:+.2f}%" if st["vs_best_ma_pct"] is not None else "—"
+            lines.append(
+                f"| `{reg}` | {st['n']} | {_fmt_pct(st['model_wmape'])} | {_fmt_pct(st['naive_wmape'])} | "
+                f"{_fmt_pct(st['best_ma_wmape'])} | {vs_e} |"
+            )
+    lines.append("")
+    return lines
+
+
 def render_markdown_report(summary: dict[str, Any]) -> str:
     """Render an audit summary dict as a concise Japanese Markdown report."""
     c = summary["counts"]
@@ -120,6 +149,8 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
             f"{_fmt_pct(st['coverage_80'])} | {_fmt_pct(st['mean_signed_pct_error'], signed=True)} |"
         )
     lines.append("")
+    if summary.get("ma_evaluation"):
+        lines.extend(_render_ma_section(summary["ma_evaluation"]))
 
     comp_rows = [(h, st["component_wmape"]) for h, st in summary["by_horizon"].items() if st.get("component_wmape")]
     if comp_rows:
@@ -224,6 +255,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         else:
             raise FileNotFoundError(f"DuckDB not found at {args.db}.")
         summary = build_audit_summary(evaluated, db_max_date=db_max_date, error_threshold=args.error_threshold)
+        if args.db.exists() and evaluated:
+            summary["ma_evaluation"] = build_ma_evaluation(evaluated, panel_df)
         process_audit = audit_process_runs(run_logs, evaluated)
         summary["process_audit"] = process_audit
         for rec in process_audit["process_recommendations"]:

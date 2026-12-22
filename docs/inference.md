@@ -31,6 +31,9 @@ uv run predict --refresh --out data/processed/forecasts.csv
 
 # 過去日を基準日 t として Point-in-Time リプレイ（date > as-of の行を完全に遮断）
 uv run predict --as-of 2026-10-24 --horizons 7
+
+# デイリーホライズン（翌日 +1d / 翌々日 +2d）を予測
+uv run predict --horizons 1 2
 ```
 
 ---
@@ -106,6 +109,13 @@ uv run audit --run-id exp-007 --horizon 7
 - **特徴量・実行トレース:** ホライズンごとの `feature_cols_sha256`、学習期間、欠損率20%超の特徴量、各ステージ所要時間
 
 `uv run audit` は実績が未確定の段階でも `runs.jsonl` を検査し、`eval/` 整合性・未コミット実行・因果違反・連続実行間の変更ドリフト・コード版別（`git_sha`）ライブ `wMAPE` を「プロセス・コード監査」セクションへ出力します。
+
+### 移動平均観点での評価
+
+40種の移動平均ベースライン比較（暦日・開市日 SMA/EMA、窓幅 `2〜56`）で最良だった **`cal_ema_2d`（暦日2日EMA）** を Best MA 基準として、`uv run audit` は以下を自動出力します（いずれも `date <= origin_date` のみで算出）。
+
+- **ホライズン別比較:** モデル `wMAPE` vs `cal_ema_2d`、方向的中率（全変動・3%超変動）、開市5日線・25日線の上下判定一致率
+- **トレンド局面別精度:** `open_sma_5t / open_sma_25t`（開市5日線≒1週間 vs 開市25日線≒1ヶ月）で上昇（`uptrend`: `+2%`超）・レンジ（`range`: `±2%`）・下落（`downtrend`: `-2%`未満）に分類した `wMAPE` 比較
 
 ---
 
