@@ -153,6 +153,8 @@ def audit_process_runs(
     if latest and (latest.get("code") or {}).get("git_dirty"):
         files = ", ".join((latest.get("code") or {}).get("dirty_files") or [])
         recs.append(f"最新実行は未コミット変更あり（git_dirty=true: {files}）で再現性に懸念がある。コミット後に再実行する。")
+    if latest and any((h or {}).get("latest_nan_features") for h in (latest.get("horizons") or {}).values()):
+        recs.append("最新実行の推論時点特徴量に欠損（latest_nan_features）がある。直近データ欠損または結合漏れを確認する。")
     if latest and any((h or {}).get("high_nan_features") for h in (latest.get("horizons") or {}).values()):
         recs.append("最新実行で欠損率20%超の特徴量が検出された。データ取得・結合パイプラインを確認する。")
     if latest and ((latest.get("data_snapshot") or {}).get("weather_lag_days") or 0) > 5:

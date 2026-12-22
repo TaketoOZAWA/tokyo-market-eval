@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from src.audit.cli import main as audit_main
 from src.audit.process_audit import audit_process_runs
-from src.audit.provenance import collect_code_provenance, load_run_logs
+from src.audit.provenance import collect_code_provenance, load_run_logs, summarize_horizon_trace
 from src.predict import main as predict_main
 from tests.test_predict import _build_synthetic_db, _write_cfg
 
@@ -181,3 +183,28 @@ def test_audit_cli_renders_process_section_when_pending_only(tmp_path: Path) -> 
     data = json.loads(out_json.read_text(encoding="utf-8"))
     assert data["process_audit"]["eval_integrity_ok"] is True
     assert data["process_audit"]["counts"]["n_success"] == 1
+
+
+def test_summarize_horizon_trace_filters_expected_warmup_nans() -> None:
+    feat_cols = ["price_lag_364d", "price_yoy_ratio", "w_temp_mean_7d"]
+    n = 10
+    train_df = pd.DataFrame({
+        "origin_date": pd.date_range("2026-01-01", periods=n, freq="D"),
+        "target_date": pd.date_range("2026-01-08", periods=n, freq="D"),
+        "price_lag_364d": [None] * 3 + [100.0] * 7,
+        "price_yoy_ratio": [None] * 3 + [1.0] * 7,
+        "w_temp_mean_7d": [None] * 3 + [12.0] * 7,
+    })
+    latest_df = pd.DataFrame({
+        "price_lag_364d": [None],
+        "price_yoy_ratio": [1.0],
+        "w_temp_mean_7d": [12.0],
+    })
+    pred_df = pd.DataFrame({"pred_price": [100.0], "q10": [90.0], "q50": [100.0], "q90": [110.0]})
+    trace = summarize_horizon_trace(
+        7, feat_cols, train_df, latest_df, pred_df,
+        feature_sec=0.1, fit_sec=0.2, predict_sec=0.05, as_of=date(2026, 1, 20), model_type="lgbm",
+    )
+    assert trace["high_nan_features"] == ["w_temp_mean_7d"]
+    assert trace["latest_nan_features"] == ["price_lag_364d"]
+

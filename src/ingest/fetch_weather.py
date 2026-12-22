@@ -37,6 +37,17 @@ DAILY_VARIABLES = (
 )
 
 
+def _retry_delay_seconds(exc: Exception, attempt: int, retry_after: str | None) -> float:
+    if retry_after is not None:
+        try:
+            return min(max(float(retry_after.strip()), 60.0), 90.0)
+        except ValueError:
+            pass
+    if "HTTP 429" in str(exc):
+        return 62.0
+    return min(2.0 ** attempt, 30.0)
+
+
 def _get_json_with_retry(
     client: httpx.Client,
     url: str,
@@ -47,9 +58,12 @@ def _get_json_with_retry(
 ) -> dict:
     last_exc: Exception | None = None
     for attempt in range(1, max_retries + 1):
+        retry_after: str | None = None
         try:
             resp = client.get(url, params=params)
             if resp.status_code in {429, 500, 502, 503, 504}:
+                if resp.status_code == 429:
+                    retry_after = resp.headers.get("Retry-After")
                 raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:200]}")
             resp.raise_for_status()
             payload = resp.json()
@@ -57,11 +71,12 @@ def _get_json_with_retry(
             tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             tmp.replace(cache_path)
             logger.info("Fetched %s (%d days)", label, len(payload.get("daily", {}).get("time", [])))
+            time.sleep(0.4)
             return payload
         except Exception as exc:
             last_exc = exc
             if attempt < max_retries:
-                sleep_s = min(2.0 ** attempt, 30.0)
+                sleep_s = _retry_delay_seconds(exc, attempt, retry_after)
                 logger.warning("Fetch failed for %s (%s). Retry %d/%d in %.1fs", label, exc, attempt, max_retries, sleep_s)
                 time.sleep(sleep_s)
     raise RuntimeError(f"Failed to fetch {label}: {last_exc}")
@@ -73,11 +88,11 @@ def _fetch_origin_json(
 ) -> dict:
     cache_path = RAW_WEATHER_DIR / f"{origin}.json"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    if not force and not is_cache_stale(cache_path, max_age_hours=24.0):
+    if not force and not is_cache_stale(cache_path, max_age_hours=168.0):
         try:
             payload = json.loads(cache_path.read_text(encoding="utf-8"))
             cached = payload.get("daily", {}).get("time", [])
-            if cached and cached[0] <= start_date.isoformat() and cached[-1] >= (end_date - timedelta(days=3)).isoformat():
+            if cached and cached[0] <= start_date.isoformat() and cached[-1] >= (end_date - timedelta(days=4)).isoformat():
                 logger.info("Using cached weather for %s (%s .. %s)", origin, cached[0], cached[-1])
                 return payload
         except Exception:
@@ -144,7 +159,7 @@ def fetch_and_load_weather(
     try:
         min_d, max_d = conn.execute(
             "SELECT MIN(date), MAX(date) FROM market_daily_panel"
-        ).fetchone()
+        ).fetchall()[0]
         if min_d is None or max_d is None:
             raise RuntimeError("market_daily_panel is empty; run fetch_market first.")
 
@@ -184,25 +199,25 @@ def fetch_and_load_weather(
         timeout=httpx.Timeout(45.0, connect=15.0),
         headers={"User-Agent": USER_AGENT},
     ) as client:
-        for i, origin in enumerate(selected):
+        for origin in selected:
             lat, lon = ORIGIN_COORDS[origin]
+            actual_archive_max = archive_end
             if eff_start <= archive_end:
                 payload = _fetch_origin_json(client, origin, lat, lon, eff_start, archive_end, force=force)
                 df = _payload_to_df(origin, payload)
                 if not df.empty:
                     frames.append(df)
-            if eff_end > archive_end:
+                    actual_archive_max = max(df["date"])
+            if eff_end > actual_archive_max:
                 try:
                     recent_payload = _fetch_recent_weather_json(client, origin, lat, lon, eff_end, force=force)
                     r_df = _payload_to_df(origin, recent_payload)
                     if not r_df.empty:
-                        r_df = r_df.loc[(r_df["date"] > archive_end) & (r_df["date"] <= eff_end)]
+                        r_df = r_df.loc[(r_df["date"] > actual_archive_max) & (r_df["date"] <= eff_end)]
                         if not r_df.empty:
                             frames.append(r_df)
                 except Exception as exc:
                     logger.warning("Recent weather fetch failed for %s; falling back to archive only: %s", origin, exc)
-            if i < len(selected) - 1:
-                time.sleep(0.3)
 
     if not frames:
         raise RuntimeError("No weather data fetched.")
@@ -236,7 +251,7 @@ def fetch_and_load_weather(
         conn.execute(
             f"COPY weather_daily TO {quoted_pq} (FORMAT PARQUET, COMPRESSION ZSTD)"
         )
-        n_rows = conn.execute("SELECT COUNT(*) FROM weather_daily").fetchone()[0]
+        n_rows = conn.execute("SELECT COUNT(*) FROM weather_daily").fetchall()[0][0]
         logger.info("Loaded weather_daily: %d rows -> %s", n_rows, out_pq)
     finally:
         conn.close()
