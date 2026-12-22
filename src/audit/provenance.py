@@ -21,6 +21,7 @@ from src.ingest.common import PROJECT_ROOT
 
 _TRACKED_PACKAGES = ("duckdb", "pandas", "numpy", "lightgbm", "catboost", "scikit-learn")
 _SRC_LAYERS = ("ingest", "features", "models", "audit")
+_EXPECTED_WARMUP_COLS = frozenset({"price_lag_364d", "price_yoy_ratio"})
 
 
 def default_runs_path(log_path: Path) -> Path:
@@ -168,7 +169,7 @@ def summarize_horizon_trace(
     feat_sha = _sha256_bytes(",".join(cols).encode("utf-8"))
     nan_rates = train_df[cols].isna().mean() if (cols and not train_df.empty) else pd.Series(dtype=float)
     max_nan = round(float(nan_rates.max()), 4) if not nan_rates.empty else 0.0
-    high_nan = sorted(k for k, v in nan_rates.items() if float(v) > 0.20)[:15]
+    high_nan = sorted(k for k, v in nan_rates.items() if k not in _EXPECTED_WARMUP_COLS and float(v) > 0.20)[:15]
     latest_nan = sorted(c for c in cols if c in latest_df.columns and latest_df[c].isna().any())[:15]
 
     train_max_target = pd.to_datetime(train_df["target_date"]).max().date() if not train_df.empty else None
@@ -242,6 +243,8 @@ class RunTracker:
         for h_trace in self.horizons.values():
             if h_trace.get("high_nan_features"):
                 warnings.append("high_nan_features")
+            if h_trace.get("latest_nan_features"):
+                warnings.append("latest_nan_features")
             if not h_trace.get("train_targets_le_as_of") or not h_trace.get("non_crossing_quantiles") or not h_trace.get("all_finite_positive"):
                 warnings.append("causality_violation")
         err_info = {"type": type(error).__name__, "message": str(error)[:500]} if error is not None else None
