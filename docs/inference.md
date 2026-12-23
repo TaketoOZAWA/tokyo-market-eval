@@ -26,6 +26,12 @@ uv run predict --out data/processed/forecasts.csv
 # 拡大29品目（青果17＋水産12）の予測を JSON 出力
 uv run predict --config configs/production_expanded.yaml --out data/processed/forecasts_29.json
 
+# 通年80品目（青果17＋水産63）の予測
+uv run predict --config configs/production_yearround.yaml --out data/processed/forecasts_80.csv
+
+# 準全157品目（青果73＋水産84、休眠中の季節品は自動スキップ）の予測
+uv run predict --config configs/production_all.yaml --out data/processed/forecasts_all.csv
+
 # 最新データの取得（市場日報CSV + Open-Meteo気象）から一括で予測を実行
 uv run predict --refresh --out data/processed/forecasts.csv
 
@@ -52,6 +58,18 @@ uv run predict --horizons 1 2
 | `--refresh-start` | `2023-01-01` | `--refresh` 時の市場データ取得開始日 |
 | `--log-path` | `<dbの親>/forecasts/history.jsonl` | 予測ログ追記先 JSONL ファイルのパス（同ディレクトリにプロセス証跡 `runs.jsonl` も記録） |
 | `--no-log` | `false` | 予測ログ・プロセス証跡ログの両方の自動追記を無効化 |
+| `--max-stale-days` | YAML の `data.max_days_since_last_trade` | `days_since_last_trade` が閾値を超える休眠中の季節品を推論対象から除外 |
+
+### 利用可能な運用設定（`configs/production*.yaml`）
+
+| 設定ファイル | 対象品目数 | 取引額カバー（非`その他`） | 用途 |
+|---|---:|---:|---|
+| `configs/production.yaml`（既定） | 15品目（青果13＋水産2） | —（全体29.6%） | 軽量コア・ベンチマーク標準 |
+| `configs/production_expanded.yaml` | 29品目（青果17＋水産12） | —（全体55.7%） | 主要青果＋主要水産 |
+| `configs/production_yearround.yaml` | 80品目（青果17＋水産63） | 通年品目（開市率 ≥ 90%） | 休眠なしの通年全品目運用 |
+| `configs/production_all.yaml` | 157品目（青果73＋水産84） | **99.99%**（季節品含む） | 準全品目運用（`max_days_since_last_trade: 14`） |
+
+> ※ 同名異カテゴリ品目「かき」（青果の柿・水産の牡蠣）は `item_code` を `(item, category)` ペアで分離しています。`production_all.yaml` では YAML 内に `かき` を1回記載するだけで両カテゴリが個別に予測されます。
 
 ---
 

@@ -23,3 +23,7 @@ Detailed per-fold and per-item diagnostics are stored in `experiments/logs/<run_
 | `exp-007` | 2026-12-21 | HPO-Tuned LightGBMXT + CatBoost + Ridge | +14d | 12.65% | 87.8 | 49.6 | 16.7 | -7.29% | HPO最適化(Ridge alpha=100, XT/CB正則化・深さ調整) |
 | `exp-007-expanded` | 2026-12-21 | Expanded 29-Item Benchmark (17 Fresh + 12 Fish) | +7d | 10.32% | 1328.2 | 247.7 | 82.9 | -10.82% | 対象品目拡大(青果17+水産12)でのHPOモデル汎化検証 |
 | `exp-007-expanded` | 2026-12-21 | Expanded 29-Item Benchmark (17 Fresh + 12 Fish) | +14d | 12.70% | 1379.6 | 271.6 | 91.4 | -11.90% | 対象品目拡大(青果17+水産12)でのHPOモデル汎化検証 |
+| `exp-007-yearround` | 2026-12-23 | Year-Round 80-Item Benchmark (17 Fresh + 63 Fish) | +7d | 10.24% | 1084.8 | 243.8 | 81.9 | -11.70% | 通年取引品目(開市率>=90%, 同名異カテゴリかき・その他除外)80品目での汎化検証 |
+| `exp-007-yearround` | 2026-12-23 | Year-Round 80-Item Benchmark (17 Fresh + 63 Fish) | +14d | 12.27% | 1116.7 | 261.9 | 88.6 | -12.71% | 通年取引品目(開市率>=90%, 同名異カテゴリかき・その他除外)80品目での汎化検証 |
+| `exp-007-all` | 2026-12-23 | All Recurring 157-Item Benchmark (73 Fresh + 84 Fish) | +7d | 10.31% | 1084.7 | 246.9 | 83.4 | -11.30% | 非その他・開市60日以上の準全品目157品目(取引額99.99%網羅・季節品含む) |
+| `exp-007-all` | 2026-12-23 | All Recurring 157-Item Benchmark (73 Fresh + 84 Fish) | +14d | 12.74% | 1115.9 | 270.0 | 91.7 | -15.91% | 非その他・開市60日以上の準全品目157品目(取引額99.99%網羅・季節品含む) |

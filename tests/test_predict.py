@@ -198,7 +198,7 @@ def test_cli_csv_and_json_output(tmp_path: Path) -> None:
 def test_default_production_config_exists_and_loads() -> None:
     expected = PROJECT_ROOT / "configs" / "production.yaml"
     assert _parse_args([]).config == expected
-    for name in ("production.yaml", "production_expanded.yaml"):
+    for name in ("production.yaml", "production_expanded.yaml", "production_yearround.yaml", "production_all.yaml"):
         cfg_path = PROJECT_ROOT / "configs" / name
         assert cfg_path.exists()
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
