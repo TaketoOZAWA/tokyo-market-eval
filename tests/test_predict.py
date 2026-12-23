@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from src.features.price_calendar import build_price_calendar_features
 from src.ingest.common import PROJECT_ROOT
 from src.predict import OUTPUT_COLUMNS, _parse_args, generate_forecasts, main
 
@@ -203,3 +204,65 @@ def test_default_production_config_exists_and_loads() -> None:
         cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
         assert cfg.get("run_id")
         assert cfg.get("model", {}).get("type")
+
+
+def test_same_name_cross_category_items_get_distinct_item_codes() -> None:
+    dates = pd.date_range("2026-01-01", periods=10, freq="D")
+    rows = []
+    for cat, item, price in (("fresh", "かき", 200.0), ("fish", "かき", 900.0), ("fresh", "キャベツ", 120.0)):
+        for d in dates:
+            rows.append({
+                "category": cat, "item": item, "date": d,
+                "is_market_open": True, "observed_mid_price": price,
+                "observed_high_price": price * 1.1, "observed_low_price": price * 0.9,
+                "observed_quantity_kg": 1000.0, "ffill_mid_price": price,
+                "ffill_high_price": price * 1.1, "ffill_low_price": price * 0.9,
+                "ffill_quantity_kg": 1000.0, "days_since_last_trade": 0,
+                "n_markets": 3, "n_origins": 1,
+            })
+    feat_df, _ = build_price_calendar_features(pd.DataFrame(rows), horizon=7)
+    codes = feat_df.groupby(["category", "item"])["item_code"].first().to_dict()
+    assert codes[("fresh", "かき")] != codes[("fish", "かき")]
+    assert len(set(codes.values())) == 3
+    # Sorted by (item, category): ('かき', 'fish') < ('かき', 'fresh') < ('キャベツ', 'fresh')
+    assert codes[("fish", "かき")] < codes[("fresh", "かき")] < codes[("fresh", "キャベツ")]
+
+
+def test_max_days_since_last_trade_skips_dormant_seasonal_items(tmp_path: Path) -> None:
+    db_path = _build_synthetic_db(tmp_path / "market.duckdb", n_days=100)
+    # Mark キャベツ as dormant for the last 30 days (days_since_last_trade >= 30)
+    conn = duckdb.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            UPDATE market_daily_panel
+            SET is_market_open = FALSE,
+                observed_mid_price = NULL,
+                observed_high_price = NULL,
+                observed_low_price = NULL,
+                observed_quantity_kg = NULL,
+                days_since_last_trade = 30
+            WHERE item = 'キャベツ' AND date > DATE '2025-03-11'
+            """
+        )
+    finally:
+        conn.close()
+
+    cfg_path = _write_cfg(tmp_path / "cfg.yaml", db_path)
+    df_all = generate_forecasts(cfg_path, db_path=db_path, horizons=[7])
+    assert set(df_all["item"]) == {"だいこん", "キャベツ"}
+
+    df_active = generate_forecasts(cfg_path, db_path=db_path, horizons=[7], max_days_since_last_trade=14)
+    assert set(df_active["item"]) == {"だいこん"}
+
+    # Config-level max_days_since_last_trade
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    cfg["data"]["max_days_since_last_trade"] = 14
+    cfg_path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    df_cfg = generate_forecasts(cfg_path, db_path=db_path, horizons=[7])
+    assert set(df_cfg["item"]) == {"だいこん"}
+
+    # CLI override (--max-stale-days)
+    out_csv = tmp_path / "all_cli.csv"
+    main(["--config", str(cfg_path), "--db", str(db_path), "--horizons", "7", "--max-stale-days", "40", "--no-log", "--out", str(out_csv)])
+    assert set(pd.read_csv(out_csv)["item"]) == {"だいこん", "キャベツ"}
