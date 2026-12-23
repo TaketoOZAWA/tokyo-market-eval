@@ -112,7 +112,7 @@ def _forecast_one_horizon(
     panel_df: pd.DataFrame, weather_df: pd.DataFrame | None, origins_df: pd.DataFrame | None,
     *, run_id: str, horizon: int, as_of: date, feature_cfg: dict[str, Any],
     model_cfg: dict[str, Any], components_out: dict[tuple[str, int, str, str], dict[str, float]] | None = None,
-    tracker: RunTracker | None = None,
+    tracker: RunTracker | None = None, max_days_since_last_trade: int | None = None,
 ) -> pd.DataFrame:
     t0 = time.perf_counter()
     feat_df, feat_cols = build_features(panel_df, weather_df, origins_df, feature_cfg, horizon)
@@ -131,6 +131,8 @@ def _forecast_one_horizon(
     as_of_ts = pd.Timestamp(as_of)
     candidates = feat_df.loc[(pd.to_datetime(feat_df["date"]) <= as_of_ts) & feat_df["ffill_mid_price"].gt(0)].sort_values(["category", "item", "date"])
     latest = candidates.groupby(["category", "item"], as_index=False).tail(1).copy()
+    if max_days_since_last_trade is not None:
+        latest = latest.loc[pd.to_numeric(latest["days_since_last_trade"], errors="coerce").fillna(999999) <= max_days_since_last_trade].copy()
     if latest.empty:
         return pd.DataFrame(columns=list(OUTPUT_COLUMNS))
 
@@ -171,7 +173,7 @@ def _forecast_one_horizon(
 def generate_forecasts(
     config_path: Path, *, db_path: Path | None = None, as_of: date | None = None,
     horizons: Sequence[int] | None = None, log_path: Path | None = None,
-    tracker: RunTracker | None = None,
+    tracker: RunTracker | None = None, max_days_since_last_trade: int | None = None,
 ) -> pd.DataFrame:
     """Train configured model strictly up to as_of and forecast future horizons."""
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -198,12 +200,15 @@ def generate_forecasts(
     eff_as_of = as_of if as_of is not None else panel_df["date"].max().date()
     if eff_tracker is not None:
         eff_tracker.set_data(summarize_data_snapshot(panel_df, weather_df, origins_df, db_path=eff_db, as_of=eff_as_of))
+    cfg_max_stale = data_cfg.get("max_days_since_last_trade")
+    eff_max_stale = max_days_since_last_trade if max_days_since_last_trade is not None else (int(cfg_max_stale) if cfg_max_stale is not None else None)
     feature_cfg, model_cfg = dict(config.get("features", {})), dict(config.get("model", {"type": "naive_last_week"}))
     comp_map: dict[tuple[str, int, str, str], dict[str, float]] = {}
     frames = [
         _forecast_one_horizon(
             panel_df, weather_df, origins_df, run_id=run_id, horizon=h, as_of=eff_as_of,
             feature_cfg=feature_cfg, model_cfg=model_cfg, components_out=comp_map, tracker=eff_tracker,
+            max_days_since_last_trade=eff_max_stale,
         )
         for h in eff_horizons
     ]
@@ -252,15 +257,13 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--refresh-start", type=date.fromisoformat, default=date(2023, 1, 1))
     parser.add_argument("--log-path", type=Path, default=None, help="Forecast JSONL ledger path.")
     parser.add_argument("--no-log", action="store_true", help="Skip appending predictions to the ledger.")
+    parser.add_argument("--max-stale-days", type=int, default=None, help="Skip dormant items exceeding days_since_last_trade.")
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    args = _parse_args(argv)
-    eff_log: Path | None = None
-    tracker: RunTracker | None = None
-    stage = "init"
+    args, eff_log, tracker, stage = _parse_args(argv), None, None, "init"
     try:
         eff_db = args.db if args.db is not None else DEFAULT_DB_PATH
         if args.db is None and args.log_path is None and args.config.exists():
@@ -268,8 +271,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             eff_db = cfg_db if cfg_db.is_absolute() else (PROJECT_ROOT / cfg_db)
         eff_log = None if args.no_log else (args.log_path or default_log_path(eff_db))
         if eff_log is not None:
-            cli_meta = {"as_of": args.as_of.isoformat() if args.as_of else None, "horizons": args.horizons, "refresh": args.refresh}
-            tracker = RunTracker(args.config, cli_args=cli_meta)
+            tracker = RunTracker(args.config, cli_args={"as_of": args.as_of.isoformat() if args.as_of else None, "horizons": args.horizons, "refresh": args.refresh})
         if args.refresh:
             from src.ingest.fetch_market import fetch_and_build_market_db
             from src.ingest.fetch_weather import fetch_and_load_weather
@@ -283,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             if tracker:
                 tracker.add_stage("refresh_weather", time.perf_counter() - t_w)
         stage = "forecast"
-        df = generate_forecasts(args.config, db_path=args.db, as_of=args.as_of, horizons=args.horizons, log_path=eff_log, tracker=tracker)
+        df = generate_forecasts(args.config, db_path=args.db, as_of=args.as_of, horizons=args.horizons, log_path=eff_log, tracker=tracker, max_days_since_last_trade=args.max_stale_days)
         stage = "write_output"
         write_forecasts(df, out_path=args.out, fmt=args.fmt)
     except Exception as exc:
