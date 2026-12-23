@@ -21,19 +21,22 @@ def build_price_calendar_features(
     df["date"] = pd.to_datetime(df["date"])
     df = df.sort_values(["category", "item", "date"]).reset_index(drop=True)
 
-    # Deterministic integer encodings independent of future numeric values
+    # Deterministic integer encodings independent of future numeric values;
+    # encode items by (item, category) pair so homonyms like かき (柿 vs 牡蠣) never collide.
     categories = sorted(df["category"].astype(str).unique())
     cat_map = {c: i for i, c in enumerate(categories)}
-    items = sorted(df["item"].astype(str).unique())
-    item_map = {it: i for i, it in enumerate(items)}
+    cat_strs = df["category"].astype(str).tolist()
+    item_strs = df["item"].astype(str).tolist()
+    item_pairs = list(zip(item_strs, cat_strs, strict=True))
+    item_map = {pair: i for i, pair in enumerate(sorted(set(item_pairs)))}
 
     out = pd.DataFrame(
         {
             "category": df["category"].values,
             "item": df["item"].values,
             "date": df["date"].values,
-            "category_code": df["category"].astype(str).map(cat_map).astype(np.int32).values,
-            "item_code": df["item"].astype(str).map(item_map).astype(np.int32).values,
+            "category_code": pd.Series(cat_strs).map(cat_map).astype(np.int32).values,
+            "item_code": pd.Series(item_pairs).map(item_map).astype(np.int32).values,
             "ffill_mid_price": pd.to_numeric(df["ffill_mid_price"], errors="coerce").values,
             "ffill_high_price": pd.to_numeric(df["ffill_high_price"], errors="coerce").values,
             "ffill_low_price": pd.to_numeric(df["ffill_low_price"], errors="coerce").values,

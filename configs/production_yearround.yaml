@@ -1,0 +1,161 @@
+# Promoted year-round 80-item production config (synced from configs/exp-007-yearround.yaml)
+run_id: exp-007-yearround
+name: "Year-Round 80-Item Benchmark (17 Fresh + 63 Fish)"
+notes: "通年取引品目(開市率>=90%, 同名異カテゴリかき・その他除外)80品目での汎化検証"
+db_path: data/market.duckdb
+horizons: [7, 14]
+
+data:
+  items:
+    # 青果 (17品目)
+    - トマト
+    - きゅうり
+    - りんご
+    - ねぎ
+    - じゃがいも
+    - たまねぎ
+    - キャベツ
+    - なす
+    - ミニトマト
+    - ピーマン
+    - にんじん
+    - レタス
+    - だいこん
+    - ほうれんそう
+    - はくさい
+    - アールスメロン
+    - こまつな
+    # 水産 (63品目)
+    - まぐろ（生鮮）
+    - 冷えび
+    - 冷さけ
+    - めばち（冷凍）
+    - まだい
+    - まぐろ（冷凍）
+    - うに
+    - ぶり・わらさ
+    - 塩さけ
+    - しらす干
+    - 活またい
+    - あじ
+    - いんど（冷凍）
+    - 冷たこ
+    - かつお
+    - はまち
+    - くるまえび
+    - 蒲焼うなぎ
+    - 冷ぎんだら
+    - たら類
+    - きんめだい
+    - さんま
+    - さば
+    - さわら・さごち
+    - あんこう
+    - するめいか
+    - 煮だこ
+    - きんき
+    - いわし
+    - かれい
+    - 塩かずのこ
+    - 冷煮ずわい
+    - 冷かれい
+    - 活ひらめ
+    - ひらめ
+    - たちうお
+    - すけこ
+    - いさき
+    - きわだ（冷凍）
+    - 冷さば
+    - かまぼこ
+    - すずき
+    - 冷するめ
+    - めかじき（冷凍）
+    - あまだい
+    - いなだ・わかし
+    - めざし
+    - めじ
+    - かます
+    - にぼし
+    - 冷もんごう
+    - 干するめ
+    - 開干あじ
+    - まながつお
+    - 冷さんま
+    - 開干さば
+    - 身欠にしん
+    - 塩ます
+    - ししゃも
+    - 冷にしん
+    - ちくわ
+    - 開干さんま
+    - 開干かます
+
+features:
+  use_weather: true
+  weather_origin_window_days: 28
+
+model:
+  type: category_split_tri_ensemble
+  lgbm_weight: 0.35
+  catboost_weight: 0.35
+  ridge_weight: 0.30
+  volatility_scaling: true
+  volatility_scale_mode: mad
+  volatility_floor: 0.005
+  z_clip: 6.0
+  dynamic_shrinkage: true
+  shrinkage: 0.85
+  shrinkage_noise_scale: 0.02
+  ridge_alpha: 100.0
+  log_clip: 2.0
+  weight_clip_min: 0.05
+  weight_clip_max: 10.0
+  min_category_samples: 50
+  small_category_threshold: 2000
+  fit_quantiles: true
+  quantiles: [0.1, 0.5, 0.9]
+  lgbm_params:
+    objective: regression_l1
+    extra_trees: true
+    learning_rate: 0.025
+    num_leaves: 23
+    max_depth: 6
+    min_child_samples: 50
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.5
+    reg_alpha: 2.0
+    reg_lambda: 25.0
+    n_estimators: 420
+    random_state: 42
+    n_jobs: 4
+    verbosity: -1
+  small_lgbm_params:
+    num_leaves: 11
+    max_depth: 4
+    min_child_samples: 40
+    n_estimators: 200
+    reg_lambda: 25.0
+  catboost_params:
+    loss_function: "Huber:delta=1.0"
+    iterations: 450
+    learning_rate: 0.025
+    depth: 6
+    l2_leaf_reg: 25.0
+    one_hot_max_size: 32
+    subsample: 0.8
+    rsm: 0.55
+    random_seed: 42
+    thread_count: 4
+    allow_writing_files: false
+    verbose: false
+  small_catboost_params:
+    iterations: 200
+    depth: 4
+    l2_leaf_reg: 25.0
+
+eval:
+  min_train_days: 365
+  test_window_days: 30
+  step_days: 30
+  quantiles: [0.1, 0.5, 0.9]
