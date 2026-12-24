@@ -89,8 +89,8 @@ def collect_code_provenance(
     dirty_files = [ln[3:].strip() for ln in porcelain.splitlines() if ln.strip()][:20]
     src_dir = PROJECT_ROOT / "src"
     src_fp = {layer: _sha256_files(sorted((src_dir / layer).rglob("*.py"))) for layer in _SRC_LAYERS if (src_dir / layer).exists()}
-    predict_py = src_dir / "predict.py"
-    src_fp["predict"] = _sha256_bytes(predict_py.read_bytes()) if predict_py.exists() else "missing"
+    predict_files = sorted(src_dir.glob("predict*.py"))
+    src_fp["predict"] = _sha256_files(predict_files) if predict_files else "missing"
 
     cfg_sha = _sha256_bytes(config_path.read_bytes()) if config_path.exists() else "missing"
     cfg_snap = (
