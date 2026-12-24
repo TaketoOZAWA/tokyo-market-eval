@@ -189,6 +189,14 @@ def build_normalized_tables(
                     PARTITION BY category, item ORDER BY date
                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                 ) AS ffill_quantity_kg,
+                LAST_VALUE(CASE WHEN is_market_open THEN n_markets ELSE NULL END IGNORE NULLS) OVER (
+                    PARTITION BY category, item ORDER BY date
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS ffill_n_markets,
+                LAST_VALUE(CASE WHEN is_market_open THEN n_origins ELSE NULL END IGNORE NULLS) OVER (
+                    PARTITION BY category, item ORDER BY date
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS ffill_n_origins,
                 LAST_VALUE(CASE WHEN is_market_open THEN date ELSE NULL END IGNORE NULLS) OVER (
                     PARTITION BY category, item ORDER BY date
                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
@@ -199,6 +207,8 @@ def build_normalized_tables(
             category, item, date, is_market_open,
             observed_mid_price, observed_high_price, observed_low_price,
             observed_quantity_kg, n_markets, n_origins,
+            COALESCE(ffill_n_markets, 0)::INTEGER AS ffill_n_markets,
+            COALESCE(ffill_n_origins, 0)::INTEGER AS ffill_n_origins,
             ffill_mid_price, ffill_high_price, ffill_low_price, ffill_quantity_kg,
             CASE
                 WHEN last_trade_date IS NOT NULL
