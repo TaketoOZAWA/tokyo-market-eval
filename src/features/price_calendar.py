@@ -5,6 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+# Canonical category encodings so single-category slices keep identical codes.
+CATEGORY_CODE_MAP: dict[str, int] = {"fish": 0, "fresh": 1}
+
 
 def _safe_ratio(num: pd.Series, den: pd.Series) -> pd.Series:
     den_safe = den.where(den.abs() > 1e-9, np.nan)
@@ -41,8 +44,12 @@ def build_price_calendar_features(
 
     # Deterministic integer encodings independent of future numeric values;
     # encode items by (item, category) pair so homonyms like かき (柿 vs 牡蠣) never collide.
-    categories = sorted(df["category"].astype(str).unique())
-    cat_map = {c: i for i, c in enumerate(categories)}
+    cat_map = dict(CATEGORY_CODE_MAP)
+    next_code = max(cat_map.values(), default=-1) + 1
+    for c in sorted(df["category"].astype(str).unique()):
+        if c not in cat_map:
+            cat_map[c] = next_code
+            next_code += 1
     cat_strs = df["category"].astype(str).tolist()
     item_strs = df["item"].astype(str).tolist()
     item_pairs = list(zip(item_strs, cat_strs, strict=True))

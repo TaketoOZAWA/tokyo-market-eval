@@ -23,6 +23,7 @@ from src.models._tri_helpers import (
     DEFAULT_SMALL_CATBOOST_PARAMS,
     TriCategoryArtifacts,
     fit_category_artifacts,
+    resolve_category_overrides,
 )
 from src.models.base import BaseModel
 from src.models.ensemble import DEFAULT_ENSEMBLE_LGBM_PARAMS, DEFAULT_SMALL_CATEGORY_PARAMS
@@ -58,6 +59,8 @@ class CategorySplitTriEnsembleModel(BaseModel):
         self.z_clip = float(cfg.get("z_clip", 6.0))
         self.dynamic_shrinkage = bool(cfg.get("dynamic_shrinkage", False))
         self.shrinkage_noise_scale = float(cfg.get("shrinkage_noise_scale", 0.02))
+        self.per_category_turnover_weights = bool(cfg.get("per_category_turnover_weights", False))
+        self.category_overrides = resolve_category_overrides(cfg.get("category_overrides"))
 
         self.lgbm_params = dict(DEFAULT_ENSEMBLE_LGBM_PARAMS)
         self.lgbm_params.update(cfg.get("lgbm_params", {}))
@@ -96,8 +99,12 @@ class CategorySplitTriEnsembleModel(BaseModel):
 
         X_fit = self._prepare_frame(X, select_cols=False)
         y_log = to_log_return(X_fit, y, log_clip=self.log_clip)
-        turn_w = compute_turnover_weights(
-            X_fit, sample_weight, clip_min=self.weight_clip_min, clip_max=self.weight_clip_max
+        global_turn_w = (
+            None
+            if self.per_category_turnover_weights
+            else compute_turnover_weights(
+                X_fit, sample_weight, clip_min=self.weight_clip_min, clip_max=self.weight_clip_max
+            )
         )
         if self.volatility_scaling or self.dynamic_shrinkage:
             self._item_scale_map, self._default_scale = fit_item_volatility_scales(
@@ -106,11 +113,11 @@ class CategorySplitTriEnsembleModel(BaseModel):
         if self.volatility_scaling:
             sig_tr = lookup_item_scales(X_fit, self._item_scale_map, self._default_scale)
             target_tr = np.clip(y_log / sig_tr, -self.z_clip, self.z_clip)
-            weight_tr = turn_w * sig_tr
         else:
+            sig_tr = None
             target_tr = y_log
-            weight_tr = turn_w
         cat_values = X_fit["category_code"].to_numpy(dtype=np.int64)
+        raw_sw = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
 
         self._artifacts = {}
         for cc in np.unique(cat_values):
@@ -119,7 +126,14 @@ class CategorySplitTriEnsembleModel(BaseModel):
                 continue
             X_sub = X_fit.loc[mask]
             y_sub = target_tr[mask]
-            w_sub = normalize_weights(weight_tr[mask])
+            if self.per_category_turnover_weights:
+                sw_sub = None if raw_sw is None else raw_sw[mask]
+                turn_sub = compute_turnover_weights(
+                    X_sub, sw_sub, clip_min=self.weight_clip_min, clip_max=self.weight_clip_max
+                )
+            else:
+                turn_sub = global_turn_w[mask]
+            w_sub = normalize_weights(turn_sub * sig_tr[mask] if sig_tr is not None else turn_sub)
             self._artifacts[int(cc)] = fit_category_artifacts(
                 X_sub,
                 y_sub,
@@ -137,6 +151,7 @@ class CategorySplitTriEnsembleModel(BaseModel):
                 small_category_threshold=self.small_category_threshold,
                 fit_quantiles=self.fit_quantiles,
                 quantiles=self.quantiles,
+                override=self.category_overrides.get(int(cc)),
             )
 
         return self
@@ -185,7 +200,8 @@ class CategorySplitTriEnsembleModel(BaseModel):
         cat_values = X_pred["category_code"].to_numpy(dtype=np.int64)
         r_lgbm = np.zeros(len(X_pred), dtype=np.float64)
         r_cb = np.zeros(len(X_pred), dtype=np.float64)
-        r_ridge = np.zeros(len(X_pred), dtype=np.float64)
+        r_ridge = np.full(len(X_pred), np.nan, dtype=np.float64)
+        has_ridge = False
         for cc in np.unique(cat_values):
             art = self._artifacts.get(int(cc))
             if art is None:
@@ -196,12 +212,19 @@ class CategorySplitTriEnsembleModel(BaseModel):
             r_lgbm[mask] = mult * art.lgbm_model.predict(X_sub)
             r_cb[mask] = mult * art.catboost_model.predict(X_sub)
             if art.ridge_pipe is not None:
+                has_ridge = True
                 r_ridge[mask] = mult * art.ridge_pipe.predict(X_sub[art.valid_num_cols])
-        return {
+        components: dict[str, np.ndarray] = {
             "lgbm": to_price(base, r_lgbm, log_clip=self.log_clip),
             "catboost": to_price(base, r_cb, log_clip=self.log_clip),
-            "ridge": to_price(base, r_ridge, log_clip=self.log_clip),
         }
+        if has_ridge:
+            ridge_price = np.full(len(X_pred), np.nan, dtype=np.float64)
+            finite = np.isfinite(r_ridge)
+            if finite.any():
+                ridge_price[finite] = to_price(base[finite], r_ridge[finite], log_clip=self.log_clip)
+            components["ridge"] = ridge_price
+        return components
 
     def predict_quantiles(
         self,
