@@ -11,6 +11,24 @@ def _safe_ratio(num: pd.Series, den: pd.Series) -> pd.Series:
     return num / den_safe
 
 
+def _causal_open_ffill(
+    df: pd.DataFrame,
+    col: str,
+    open_mask: pd.Series,
+) -> np.ndarray:
+    """Forward-fill a column strictly from market-open rows within each (category, item)."""
+    if col not in df.columns:
+        return np.zeros(len(df), dtype=np.float64)
+    raw = pd.to_numeric(df[col], errors="coerce")
+    masked = raw.where(open_mask, np.nan)
+    return (
+        masked.groupby([df["category"], df["item"]], sort=False)
+        .ffill()
+        .fillna(0.0)
+        .to_numpy(dtype=np.float64)
+    )
+
+
 def build_price_calendar_features(
     panel_df: pd.DataFrame,
     *,
@@ -30,6 +48,13 @@ def build_price_calendar_features(
     item_pairs = list(zip(item_strs, cat_strs, strict=True))
     item_map = {pair: i for i, pair in enumerate(sorted(set(item_pairs)))}
 
+    if "is_market_open" in df.columns:
+        open_mask = df["is_market_open"].fillna(False).astype(bool)
+    elif "days_since_last_trade" in df.columns:
+        open_mask = pd.to_numeric(df["days_since_last_trade"], errors="coerce") == 0
+    else:
+        open_mask = pd.Series(True, index=df.index)
+
     out = pd.DataFrame(
         {
             "category": df["category"].values,
@@ -42,8 +67,8 @@ def build_price_calendar_features(
             "ffill_low_price": pd.to_numeric(df["ffill_low_price"], errors="coerce").values,
             "ffill_quantity_kg": pd.to_numeric(df["ffill_quantity_kg"], errors="coerce").values,
             "days_since_last_trade": pd.to_numeric(df["days_since_last_trade"], errors="coerce").values,
-            "n_markets": pd.to_numeric(df.get("n_markets", 0), errors="coerce").fillna(0.0).values,
-            "n_origins": pd.to_numeric(df.get("n_origins", 0), errors="coerce").fillna(0.0).values,
+            "n_markets": _causal_open_ffill(df, "n_markets", open_mask),
+            "n_origins": _causal_open_ffill(df, "n_origins", open_mask),
         }
     )
 
