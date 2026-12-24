@@ -1,7 +1,7 @@
-# Promoted year-round 80-item production config (synced from configs/exp-007-yearround.yaml)
-run_id: exp-007-yearround
-name: "Year-Round 80-Item Benchmark (17 Fresh + 63 Fish)"
-notes: "通年取引品目(開市率>=90%, 同名異カテゴリかき・その他除外)80品目での汎化検証"
+# Year-round 80-item benchmark (fresh>=90% + fish>=90%, excluding その他 and homonym かき)
+run_id: exp-008-yearround
+name: "Year-Round 80-Item Category-Tuned Ensemble (Fresh Tri + Fish No-Ridge/No-Weather)"
+notes: "通年80品目: カテゴリ内取引額重み, 青果3種維持, 水産ridge=0＆w_*除外"
 db_path: data/market.duckdb
 horizons: [7, 14]
 
@@ -99,6 +99,13 @@ model:
   lgbm_weight: 0.35
   catboost_weight: 0.35
   ridge_weight: 0.30
+  per_category_turnover_weights: true
+  category_overrides:
+    fish:
+      lgbm_weight: 0.50
+      catboost_weight: 0.50
+      ridge_weight: 0.0
+      drop_feature_prefixes: ["w_"]
   volatility_scaling: true
   volatility_scale_mode: mad
   volatility_floor: 0.005

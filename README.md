@@ -158,6 +158,10 @@ uv run pytest
 | `exp-007-yearround` | 2026-12-23 | Year-Round 80-Item Benchmark (17 Fresh + 63 Fish) | +14d | 12.27% | 1116.7 | -12.71% | 通年取引品目(開市率>=90%, 同名異カテゴリかき・その他除外)80品目での汎化検証 |
 | `exp-007-all` | 2026-12-23 | All Recurring 157-Item Benchmark (73 Fresh + 84 Fish) | +7d | 10.31% | 1084.7 | -11.30% | 非その他・開市60日以上の準全品目157品目(取引額99.99%網羅・季節品含む) |
 | `exp-007-all` | 2026-12-23 | All Recurring 157-Item Benchmark (73 Fresh + 84 Fish) | +14d | 12.74% | 1115.9 | -15.91% | 非その他・開市60日以上の準全品目157品目(取引額99.99%網羅・季節品含む) |
+| `exp-008-yearround` | 2026-12-25 | Year-Round 80-Item Category-Tuned Ensemble (Fresh Tri + Fish No-Ridge/No-Weather) | +7d | 10.24% | 1097.7 | -11.73% | 通年80品目: カテゴリ内取引額重み, 青果3種維持, 水産ridge=0＆w_*除外 |
+| `exp-008-yearround` | 2026-12-25 | Year-Round 80-Item Category-Tuned Ensemble (Fresh Tri + Fish No-Ridge/No-Weather) | +14d | 12.23% | 1126.6 | -13.06% | 通年80品目: カテゴリ内取引額重み, 青果3種維持, 水産ridge=0＆w_*除外 |
+| `exp-008-all` | 2026-12-25 | All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather) | +7d | 10.26% | 1081.0 | -11.74% | 157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128 |
+| `exp-008-all` | 2026-12-25 | All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather) | +14d | 12.53% | 1112.0 | -17.30% | 157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128 |
 
 ---
 
