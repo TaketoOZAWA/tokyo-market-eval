@@ -1,7 +1,7 @@
-# Promoted all-recurring 157-item production config (synced from configs/exp-007-all.yaml)
-run_id: exp-007-all
-name: "All Recurring 157-Item Benchmark (73 Fresh + 84 Fish)"
-notes: "非その他・開市60日以上の準全品目157品目(取引額99.99%網羅・季節品含む)"
+# All recurring 157-item benchmark (73 fresh + 84 fish; かき covers both 柿 and 牡蠣)
+run_id: exp-008-all
+name: "All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather)"
+notes: "157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128"
 db_path: data/market.duckdb
 horizons: [7, 14]
 
@@ -173,9 +173,16 @@ features:
 
 model:
   type: category_split_tri_ensemble
-  lgbm_weight: 0.35
-  catboost_weight: 0.35
-  ridge_weight: 0.30
+  lgbm_weight: 0.50
+  catboost_weight: 0.50
+  ridge_weight: 0.0
+  per_category_turnover_weights: true
+  category_overrides:
+    fish:
+      drop_feature_prefixes: ["w_"]
+    fresh:
+      catboost_params:
+        one_hot_max_size: 128
   volatility_scaling: true
   volatility_scale_mode: mad
   volatility_floor: 0.005
