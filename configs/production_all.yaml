@@ -1,7 +1,7 @@
 # All recurring 157-item benchmark (73 fresh + 84 fish; かき covers both 柿 and 牡蠣)
-run_id: exp-008-all
-name: "All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather)"
-notes: "157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128"
+run_id: exp-009-all
+name: "All 157-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA"
+notes: "157品目: exp-008-all＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA"
 db_path: data/market.duckdb
 horizons: [7, 14]
 
@@ -170,6 +170,8 @@ data:
 features:
   use_weather: true
   weather_origin_window_days: 28
+  use_yoy_seasonal_features: true
+  use_short_momentum_features: true
 
 model:
   type: category_split_tri_ensemble

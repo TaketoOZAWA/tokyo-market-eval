@@ -1,7 +1,6 @@
-# Promoted production config (synced from configs/exp-007.yaml)
-run_id: exp-007
-name: "HPO-Tuned LightGBMXT + CatBoost + Ridge"
-notes: "HPO最適化(Ridge alpha=100, XT/CB正則化・深さ調整)"
+run_id: exp-008
+name: "HPO Tri-Ensemble + Causal YoY-Fwd, New-Year Split & Short EMA/Open-SMA"
+notes: "15品目: 前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA・比率クリップ"
 db_path: data/market.duckdb
 horizons: [7, 14]
 
@@ -26,6 +25,9 @@ data:
 features:
   use_weather: true
   weather_origin_window_days: 28
+  use_yoy_seasonal_features: true
+  use_short_momentum_features: true
+  clip_price_ratios: true
 
 model:
   type: category_split_tri_ensemble
