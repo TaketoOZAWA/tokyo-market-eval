@@ -49,8 +49,42 @@ def _iter_year_months(start: date, end: date) -> list[tuple[int, int]]:
     return months
 
 
+def _fetch_or_load_index_html(
+    client: httpx.Client,
+    url: str,
+    dest: Path,
+    *,
+    year: int,
+    month: int,
+    force: bool = False,
+) -> str | None:
+    """Fetch a monthly nippo index HTML, caching past months permanently and current month briefly."""
+    today = date.today()
+    is_past_month = (year, month) < (today.year, today.month)
+    if not force and dest.exists() and dest.stat().st_size > 0:
+        if is_past_month or not is_cache_stale(dest, max_age_hours=2.0):
+            return decode_nippo_bytes(dest.read_bytes())
+
+    resp = client.get(url)
+    if resp.status_code == 404:
+        logger.warning("Skipping unavailable nippo index: %s", url)
+        return None
+    resp.raise_for_status()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    tmp.write_bytes(resp.content)
+    tmp.replace(dest)
+    return decode_nippo_bytes(resp.content)
+
+
 def list_open_dates_for_range(
-    client: httpx.Client, category: str, after_date: date, end_date: date
+    client: httpx.Client,
+    category: str,
+    after_date: date,
+    end_date: date,
+    *,
+    cache_dir: Path | None = None,
+    force: bool = False,
 ) -> list[date]:
     """Query monthly HTML index pages to discover open dates in (after_date, end_date]."""
     if category not in CATEGORY_SPECS:
@@ -61,12 +95,18 @@ def list_open_dates_for_range(
     dates: set[date] = set()
     for y, m in _iter_year_months(after_date + timedelta(days=1), end_date):
         url = f"{NIPPO_BASE_URL}/{y:04d}{m:02d}/SN_{cat_dir}_Hi.html"
-        resp = client.get(url)
-        if resp.status_code == 404:
-            logger.warning("Skipping unavailable nippo index: %s", url)
-            continue
-        resp.raise_for_status()
-        html = decode_nippo_bytes(resp.content)
+        if cache_dir is not None:
+            dest = cache_dir / f"{y:04d}{m:02d}" / f"SN_{cat_dir}_Hi.html"
+            html = _fetch_or_load_index_html(client, url, dest, year=y, month=m, force=force)
+            if html is None:
+                continue
+        else:
+            resp = client.get(url)
+            if resp.status_code == 404:
+                logger.warning("Skipping unavailable nippo index: %s", url)
+                continue
+            resp.raise_for_status()
+            html = decode_nippo_bytes(resp.content)
         dates.update(parse_open_dates_html(html, cat_dir, after_date=after_date, end_date=end_date))
     return sorted(dates)
 
@@ -121,7 +161,7 @@ def supplement_recent_market_data(
     force: bool = False,
     client: httpx.Client | None = None,
 ) -> tuple[int, int]:
-    """Fetch official daily CSVs strictly after annual CSV cutoff and insert into DuckDB."""
+    """Fetch official daily CSVs for missing interior months and trailing open days."""
     ensure_raw_tables(conn)
     eff_end = min(end_date, date.today())
     price_rows: list[tuple] = []
@@ -137,16 +177,52 @@ def supplement_recent_market_data(
         for cat in categories:
             if cat not in CATEGORY_SPECS:
                 continue
-            cur = conn.execute("SELECT MAX(date) FROM raw_prices WHERE category = ?", [cat])
-            max_d = cur.fetchall()[0][0]
-            after_date = max_d if max_d is not None else (start_date - timedelta(days=1))
-            if after_date >= eff_end:
+            max_d = conn.execute(
+                "SELECT MAX(date) FROM raw_prices WHERE category = ?", [cat]
+            ).fetchall()[0][0]
+            existing_rows = conn.execute(
+                "SELECT DISTINCT date FROM raw_prices WHERE category = ? AND date BETWEEN ? AND ?",
+                [cat, start_date, eff_end],
+            ).fetchall()
+            existing_dates = {r[0] for r in existing_rows}
+            existing_months = {(d.year, d.month) for d in existing_dates}
+
+            gap_months = [
+                ym for ym in _iter_year_months(start_date, eff_end) if ym not in existing_months
+            ]
+            tail_months = (
+                _iter_year_months(max_d + timedelta(days=1), eff_end)
+                if (max_d is not None and max_d < eff_end)
+                else []
+            )
+            target_months = sorted(set(gap_months) | set(tail_months))
+            if not target_months:
                 continue
-            open_dates = list_open_dates_for_range(http, cat, after_date, eff_end)
+
+            cat_dir, markets = CATEGORY_SPECS[cat]
+            open_date_set: set[date] = set()
+            for y, m in target_months:
+                url = f"{NIPPO_BASE_URL}/{y:04d}{m:02d}/SN_{cat_dir}_Hi.html"
+                dest = cache_dir / f"{y:04d}{m:02d}" / f"SN_{cat_dir}_Hi.html"
+                html = _fetch_or_load_index_html(http, url, dest, year=y, month=m, force=force)
+                if html is None:
+                    continue
+                after_d = (
+                    (start_date - timedelta(days=1))
+                    if ((y, m) not in existing_months or max_d is None)
+                    else max_d
+                )
+                for d in parse_open_dates_html(html, cat_dir, after_date=after_d, end_date=eff_end):
+                    if d not in existing_dates:
+                        open_date_set.add(d)
+
+            open_dates = sorted(open_date_set)
             if not open_dates:
                 continue
-            cat_dir, markets = CATEGORY_SPECS[cat]
-            logger.info("Supplementing %s from nippo daily CSVs: %d open days (%s .. %s)", cat, len(open_dates), open_dates[0], open_dates[-1])
+            logger.info(
+                "Supplementing %s from nippo daily CSVs: %d open days (%s .. %s)",
+                cat, len(open_dates), open_dates[0], open_dates[-1],
+            )
             for day in open_dates:
                 ym, ymd = day.strftime("%Y%m"), day.strftime("%Y%m%d")
                 for market_id, market_name in markets:
