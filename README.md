@@ -162,6 +162,12 @@ uv run pytest
 | `exp-008-yearround` | 2026-12-25 | Year-Round 80-Item Category-Tuned Ensemble (Fresh Tri + Fish No-Ridge/No-Weather) | +14d | 12.23% | 1126.6 | -13.06% | 通年80品目: カテゴリ内取引額重み, 青果3種維持, 水産ridge=0＆w_*除外 |
 | `exp-008-all` | 2026-12-25 | All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather) | +7d | 10.26% | 1081.0 | -11.74% | 157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128 |
 | `exp-008-all` | 2026-12-25 | All 157-Item Category-Tuned LGBMXT+CatBoost (No Ridge, Fish No-Weather) | +14d | 12.53% | 1112.0 | -17.30% | 157品目: ridge=0, カテゴリ内取引額重み, 水産w_*除外, 青果CatBoost OHE=128 |
+| `exp-008` | 2026-12-25 | HPO Tri-Ensemble + Causal YoY-Fwd, New-Year Split & Short EMA/Open-SMA | +7d | 9.08% | 74.8 | -6.20% | 15品目: 前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA・比率クリップ |
+| `exp-008` | 2026-12-25 | HPO Tri-Ensemble + Causal YoY-Fwd, New-Year Split & Short EMA/Open-SMA | +14d | 12.56% | 92.3 | -7.90% | 15品目: 前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA・比率クリップ |
+| `exp-009-yearround` | 2026-12-25 | Year-Round 80-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA | +7d | 10.16% | 1100.9 | -12.42% | 通年80品目: exp-008-yearround＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA |
+| `exp-009-yearround` | 2026-12-25 | Year-Round 80-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA | +14d | 12.16% | 1128.4 | -13.52% | 通年80品目: exp-008-yearround＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA |
+| `exp-009-all` | 2026-12-25 | All 157-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA | +7d | 10.16% | 1080.7 | -12.55% | 157品目: exp-008-all＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA |
+| `exp-009-all` | 2026-12-25 | All 157-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA | +14d | 12.46% | 1112.3 | -17.76% | 157品目: exp-008-all＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA |
 
 ---
 

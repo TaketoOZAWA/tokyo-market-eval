@@ -5,6 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from src.features._seasonal_momentum import (
+    add_short_momentum_features,
+    add_yoy_seasonal_features,
+    apply_price_ratio_clips,
+)
+
 # Canonical category encodings so single-category slices keep identical codes.
 CATEGORY_CODE_MAP: dict[str, int] = {"fish": 0, "fresh": 1}
 
@@ -36,6 +42,10 @@ def build_price_calendar_features(
     panel_df: pd.DataFrame,
     *,
     horizon: int,
+    use_yoy_seasonal_features: bool = False,
+    use_short_momentum_features: bool = False,
+    clip_price_ratios: bool = False,
+    yoy_dormancy_days: int = 21,
 ) -> tuple[pd.DataFrame, list[str]]:
     """Build strictly causal per-(category, item) price, volume, and calendar features."""
     df = panel_df.copy()
@@ -137,7 +147,12 @@ def build_price_calendar_features(
     out["is_golden_week"] = (((t_month == 4) & (t_day >= 29)) | ((t_month == 5) & (t_day <= 6))).astype(np.int8)
     out["is_obon_period"] = ((t_month == 8) & (t_day >= 10) & (t_day <= 17)).astype(np.int8)
 
-    # Drop raw ffill_quantity_kg from model features only? Keep log_qty + means; keeping
-    # ffill_quantity_kg is also fine and causal.
+    if clip_price_ratios:
+        apply_price_ratio_clips(out)
+    if use_yoy_seasonal_features:
+        add_yoy_seasonal_features(out, horizon=horizon, dormancy_days=yoy_dormancy_days)
+    if use_short_momentum_features:
+        add_short_momentum_features(out, open_mask)
+
     feature_cols = [c for c in out.columns if c not in {"category", "item", "date"}]
     return out, feature_cols

@@ -1,7 +1,7 @@
 # Year-round 80-item benchmark (fresh>=90% + fish>=90%, excluding その他 and homonym かき)
-run_id: exp-008-yearround
-name: "Year-Round 80-Item Category-Tuned Ensemble (Fresh Tri + Fish No-Ridge/No-Weather)"
-notes: "通年80品目: カテゴリ内取引額重み, 青果3種維持, 水産ridge=0＆w_*除外"
+run_id: exp-009-yearround
+name: "Year-Round 80-Item Category-Tuned + Causal YoY-Fwd & Short EMA/Open-SMA"
+notes: "通年80品目: exp-008-yearround＋前年同期間リターン(21日休眠マスク)・年末前後分離・短期EMA/開市SMA"
 db_path: data/market.duckdb
 horizons: [7, 14]
 
@@ -93,6 +93,8 @@ data:
 features:
   use_weather: true
   weather_origin_window_days: 28
+  use_yoy_seasonal_features: true
+  use_short_momentum_features: true
 
 model:
   type: category_split_tri_ensemble
