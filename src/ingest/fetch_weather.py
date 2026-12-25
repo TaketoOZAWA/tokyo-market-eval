@@ -151,7 +151,7 @@ def fetch_and_load_weather(
     db_path: Path = DEFAULT_DB_PATH,
     start_date: date | None = None,
     end_date: date | None = None,
-    top_origins: int = 30,
+    top_origins: int = 47,
     force: bool = False,
 ) -> Path:
     """Fetch Open-Meteo archive weather for top mapped origins and store in DuckDB."""
@@ -265,7 +265,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--start", type=date.fromisoformat, default=None, help="Start date (YYYY-MM-DD)")
     parser.add_argument("--end", type=date.fromisoformat, default=None, help="End date (YYYY-MM-DD)")
-    parser.add_argument("--top-origins", type=int, default=30, help="Number of top origins to fetch. Default: 30")
+    parser.add_argument("--top-origins", type=int, default=47, help="Number of top origins to fetch. Default: 47")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help=f"DuckDB path. Default: {DEFAULT_DB_PATH}")
     parser.add_argument("--force", action="store_true", help="Re-download cached weather JSON files.")
     return parser.parse_args(argv)
