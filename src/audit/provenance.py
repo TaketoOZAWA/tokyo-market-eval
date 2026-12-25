@@ -21,7 +21,7 @@ from src.ingest.common import PROJECT_ROOT
 
 _TRACKED_PACKAGES = ("duckdb", "pandas", "numpy", "lightgbm", "catboost", "scikit-learn")
 _SRC_LAYERS = ("ingest", "features", "models", "audit")
-_EXPECTED_WARMUP_COLS = frozenset({"price_lag_364d", "price_yoy_ratio"})
+_EXPECTED_WARMUP_COLS = frozenset({"price_lag_364d", "price_yoy_ratio", "price_yoy_fwd_log_ret"})
 
 
 def default_runs_path(log_path: Path) -> Path:

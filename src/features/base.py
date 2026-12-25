@@ -22,7 +22,14 @@ def build_features(
     Returns (feature_df, feature_cols) where feature_df preserves identifier
     columns ['category', 'item', 'date'] plus all numeric feature columns.
     """
-    feat_df, feat_cols = build_price_calendar_features(panel_df, horizon=horizon)
+    feat_df, feat_cols = build_price_calendar_features(
+        panel_df,
+        horizon=horizon,
+        use_yoy_seasonal_features=bool(feature_config.get("use_yoy_seasonal_features", False)),
+        use_short_momentum_features=bool(feature_config.get("use_short_momentum_features", False)),
+        clip_price_ratios=bool(feature_config.get("clip_price_ratios", False)),
+        yoy_dormancy_days=int(feature_config.get("yoy_dormancy_days", 21)),
+    )
 
     use_weather = bool(feature_config.get("use_weather", False))
     if use_weather and weather_df is not None and not weather_df.empty:
