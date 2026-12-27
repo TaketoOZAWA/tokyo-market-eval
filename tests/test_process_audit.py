@@ -91,13 +91,14 @@ def test_predict_success_and_failure_recorded_in_runs_jsonl(tmp_path: Path) -> N
     cfg_path = _write_cfg(tmp_path / "cfg.yaml", db_path)
     out_csv = tmp_path / "out.csv"
 
-    predict_main(["--config", str(cfg_path), "--db", str(db_path), "--out", str(out_csv)])
-    ledger = tmp_path / "forecasts" / "history.jsonl"
-    runs_path = tmp_path / "forecasts" / "runs.jsonl"
-    assert ledger.exists() and runs_path.exists()
+    from src.audit.store import load_forecast_log
 
-    h_rows = [json.loads(ln) for ln in ledger.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    r_rows = load_run_logs(runs_path)
+    predict_main(["--config", str(cfg_path), "--db", str(db_path), "--out", str(out_csv)])
+    ledger = tmp_path / "forecasts" / "ledger.duckdb"
+    assert ledger.exists()
+
+    h_rows = load_forecast_log(ledger, dedupe=False)
+    r_rows = load_run_logs(ledger)
     assert len(r_rows) == 1
     assert r_rows[0]["status"] == "success"
     assert r_rows[0]["forecast_id"] == h_rows[0]["forecast_id"]
