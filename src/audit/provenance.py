@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
-import json
 import platform
 import subprocess
 import sys
@@ -16,17 +15,23 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.audit.store import get_git_sha
+from src.audit.store import append_run_log, default_runs_path, get_git_sha, load_run_logs
 from src.ingest.common import PROJECT_ROOT
 
 _TRACKED_PACKAGES = ("duckdb", "pandas", "numpy", "lightgbm", "catboost", "scikit-learn")
 _SRC_LAYERS = ("ingest", "features", "models", "audit")
 _EXPECTED_WARMUP_COLS = frozenset({"price_lag_364d", "price_yoy_ratio", "price_yoy_fwd_log_ret"})
 
-
-def default_runs_path(log_path: Path) -> Path:
-    """Return process audit ledger path co-located with the forecast ledger."""
-    return log_path.with_name("runs.jsonl")
+__all__ = [
+    "RunTracker",
+    "append_run_log",
+    "collect_code_provenance",
+    "compute_eval_sha256",
+    "default_runs_path",
+    "load_run_logs",
+    "summarize_data_snapshot",
+    "summarize_horizon_trace",
+]
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -267,28 +272,3 @@ class RunTracker:
             "failed_stage": failed_stage,
             "error": err_info,
         }
-
-
-def append_run_log(runs_path: Path, record: Mapping[str, Any]) -> Path:
-    """Append one process audit JSON line to runs.jsonl."""
-    runs_path.parent.mkdir(parents=True, exist_ok=True)
-    with runs_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(dict(record), ensure_ascii=False) + "\n")
-    return runs_path
-
-
-def load_run_logs(runs_path: Path, *, run_id: str | None = None) -> list[dict[str, Any]]:
-    """Load process audit records from runs.jsonl (returns [] if missing)."""
-    if not runs_path.exists():
-        return []
-    rows: list[dict[str, Any]] = []
-    with runs_path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            s = line.strip()
-            if not s:
-                continue
-            rec = json.loads(s)
-            if run_id is not None and rec.get("run_id") != run_id:
-                continue
-            rows.append(rec)
-    return rows

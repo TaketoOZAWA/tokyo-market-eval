@@ -1,6 +1,7 @@
 """Live out-of-sample forecast logging and post-hoc audit diagnostics."""
 
 from src.audit.diagnose import evaluate_forecast_records, load_audit_tables
+from src.audit.ledger_db import compact_ledger, is_duckdb_path, migrate_legacy_jsonl_if_needed
 from src.audit.ma_eval import build_ma_evaluation, compute_causal_ma_lookup
 from src.audit.process_audit import audit_process_runs
 from src.audit.provenance import (
@@ -27,13 +28,16 @@ __all__ = [
     "build_audit_summary",
     "build_ma_evaluation",
     "collect_code_provenance",
+    "compact_ledger",
     "compute_causal_ma_lookup",
     "default_log_path",
     "default_runs_path",
     "evaluate_forecast_records",
     "extract_origin_contexts",
     "get_git_sha",
+    "is_duckdb_path",
     "load_audit_tables",
     "load_forecast_log",
     "load_run_logs",
+    "migrate_legacy_jsonl_if_needed",
 ]

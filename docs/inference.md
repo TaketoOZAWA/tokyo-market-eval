@@ -56,7 +56,7 @@ uv run predict --horizons 1 2
 | `--format` | `--out` 拡張子から自動判定（未指定時は `table`） | 出力形式: `csv` / `json` / `table` |
 | `--refresh` | `false` | 推論前に市場日報CSV・Open-Meteo 気象データを最新化 |
 | `--refresh-start` | `2023-01-01` | `--refresh` 時の市場データ取得開始日 |
-| `--log-path` | `<dbの親>/forecasts/history.jsonl` | 予測ログ追記先 JSONL ファイルのパス（同ディレクトリにプロセス証跡 `runs.jsonl` も記録） |
+| `--log-path` | `<dbの親>/forecasts/ledger.duckdb` | 予測・実行証跡台帳のパス（`.duckdb` 推奨。`.jsonl` 指定時は従来形式で互換動作） |
 | `--no-log` | `false` | 予測ログ・プロセス証跡ログの両方の自動追記を無効化 |
 | `--max-stale-days` | YAML の `data.max_days_since_last_trade` | `days_since_last_trade` が閾値を超える休眠中の季節品を推論対象から除外 |
 
@@ -95,7 +95,10 @@ uv run predict --horizons 1 2
 
 ## 5. 予測ログの蓄積と事後監査 (`uv run audit`)
 
-`uv run predict` は既定で、予測値・予測区間・構成モデル別内訳（`lgbm` / `catboost` / `ridge`）・`git_sha`・予測起点時点の Point-in-Time コンテキスト（直近 7/28 日入荷量平均、価格標準偏差、主産地構成比、直近気象）を `data/forecasts/history.jsonl` へ自動追記します。
+`uv run predict` は既定で、予測値・予測区間・構成モデル別内訳（`lgbm` / `catboost` / `ridge`）・`git_sha`・予測起点時点の Point-in-Time コンテキスト（直近 7/28 日入荷量平均、価格標準偏差、主産地構成比、直近気象）を列指向の専用 DuckDB 台帳 **`data/forecasts/ledger.duckdb`**（`forecast_history` テーブル）へ自動追記します。
+
+- **旧 JSONL 台帳の自動移行:** 同じディレクトリに既存の `history.jsonl` / `runs.jsonl` があり `ledger.duckdb` が未作成の場合、初回アクセス時にトランザクションで自動移行され、元ファイルは `history.jsonl.migrated` / `runs.jsonl.migrated` へリネームされます。
+- **後方互換性:** `--log-path data/forecasts/history.jsonl` のように `.jsonl` 拡張子を指定した場合は従来の JSONL 形式で読み書きします。
 
 次回 DB 更新後に `uv run audit` を実行すると、`target_date` の開市日実績と突合して採点・原因分類を行い、`data/forecasts/audit_latest.md` と `audit_latest.json` を出力します（休市日は `market_closed` として誤差指標から除外）。
 
@@ -103,8 +106,14 @@ uv run predict --horizons 1 2
 # DB を最新化してから過去予測を採点・原因監査
 uv run audit --refresh
 
-# 既存 DB で採点・監査（特定 run_id / ホライズンに絞る場合）
-uv run audit --run-id exp-007 --horizon 7
+# 直近30日分のみ SQL で高速抽出して監査（全品目・長期運用向け）
+uv run audit --days 30
+
+# 期間・run_id・ホライズンを指定して監査
+uv run audit --since 2026-10-01 --until 2026-12-31 --run-id exp-009 --horizon 7
+
+# 重複整理と古いログの ZSTD Parquet 年次アーカイブ退避（365日超を data/forecasts/archive/ へ退避）
+uv run audit --compact --retain-days 365
 ```
 
 | 原因タグ | 意味 | 判定目安（`(origin_date, target_date]` の実績変化） |
@@ -118,15 +127,15 @@ uv run audit --run-id exp-007 --horizon 7
 
 レポート末尾の「改善アクション候補」および構成モデル別 `wMAPE` 比較は、そのまま `AGENTS.md` の改善ループ（Step 1: Hypothesize）の入力として活用できます。
 
-### プロセス・コード監査ログ（`runs.jsonl`）
+### プロセス・コード監査ログ（`process_runs` テーブル）
 
-`uv run predict` は予測値台帳（`history.jsonl`）と同じディレクトリに、同一 `forecast_id` で紐付く実行証跡ログ **`runs.jsonl`** を自動追記します（失敗時もエラー詳細と失敗ステージを記録）。
+`uv run predict` は予測値台帳（`forecast_history`）と同じ **`ledger.duckdb`** 内の `process_runs` テーブル（`.jsonl` 指定時は同ディレクトリの `runs.jsonl`）に、同一 `forecast_id` で紐付く実行証跡ログを自動追記します（失敗時もエラー詳細と失敗ステージを記録）。
 
 - **コード・環境証跡:** `git_sha` / `git_branch` / `git_dirty` / `dirty_files`、保護領域 `eval/` の SHA-256、`src/` 層別（`ingest` / `features` / `models` / `audit` / `predict`）ハッシュ、`config_sha256`、主要パッケージ版
 - **データ・整合性:** `data_fingerprint`、各テーブル行数・日付範囲、気象ラグ日数、Point-in-Time 因果性ゲート（`date <= as_of`、`target_date <= as_of`）、予測区間非交差・正値有限チェック
 - **特徴量・実行トレース:** ホライズンごとの `feature_cols_sha256`、学習期間、欠損率20%超の特徴量、各ステージ所要時間
 
-`uv run audit` は実績が未確定の段階でも `runs.jsonl` を検査し、`eval/` 整合性・未コミット実行・因果違反・連続実行間の変更ドリフト・コード版別（`git_sha`）ライブ `wMAPE` を「プロセス・コード監査」セクションへ出力します。
+`uv run audit` は実績が未確定の段階でも `process_runs`（または `runs.jsonl`）を検査し、`eval/` 整合性・未コミット実行・因果違反・連続実行間の変更ドリフト・コード版別（`git_sha`）ライブ `wMAPE` を「プロセス・コード監査」セクションへ出力します。
 
 ### 移動平均観点での評価
 
