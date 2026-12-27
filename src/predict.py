@@ -189,7 +189,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--format", choices=["csv", "json", "table"], default=None, dest="fmt")
     parser.add_argument("--refresh", action="store_true", help="Refresh market and weather data first.")
     parser.add_argument("--refresh-start", type=date.fromisoformat, default=date(2023, 1, 1))
-    parser.add_argument("--log-path", type=Path, default=None, help="Forecast JSONL ledger path.")
+    parser.add_argument("--log-path", type=Path, default=None, help="Forecast ledger path (.duckdb or .jsonl).")
     parser.add_argument("--no-log", action="store_true", help="Skip appending predictions to the ledger.")
     parser.add_argument("--max-stale-days", type=int, default=None, help="Skip dormant items exceeding days_since_last_trade.")
     return parser.parse_args(argv)

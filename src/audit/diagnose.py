@@ -11,7 +11,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from src.audit.store import _compute_weighted_weather, _round_or_none
+from src.audit._indexing import OriginsIndex, PanelOpenIndex, WeatherIndex, round_or_none
 
 CAUSE_PRIORITY = (
     "supply_shock",
@@ -20,6 +20,18 @@ CAUSE_PRIORITY = (
     "model_bias",
     "interval_miss",
 )
+
+
+def peek_db_max_date(db_path: Path) -> date | None:
+    """Return latest date in market_daily_panel without loading the full table."""
+    if not db_path.exists():
+        return None
+    conn = duckdb.connect(str(db_path), read_only=True)
+    try:
+        row = conn.execute("SELECT MAX(date) FROM market_daily_panel").fetchone()
+    finally:
+        conn.close()
+    return pd.Timestamp(row[0]).date() if (row and row[0] is not None) else None
 
 
 def load_audit_tables(
@@ -62,38 +74,11 @@ def load_audit_tables(
     return panel_df, weather_df, origins_df, panel_df["date"].max().date()
 
 
-def _origin_tv_distance(
-    orig_df: pd.DataFrame | None,
-    cat: str,
-    item: str,
-    origin_ts: pd.Timestamp,
-    target_ts: pd.Timestamp,
-    baseline_shares: Mapping[str, float],
-) -> float | None:
-    if orig_df is None or orig_df.empty or not baseline_shares:
-        return None
-    sub = orig_df.loc[
-        (orig_df["category"] == cat)
-        & (orig_df["item"] == item)
-        & (orig_df["date"] > origin_ts)
-        & (orig_df["date"] <= target_ts)
-    ]
-    if sub.empty:
-        return None
-    totals = sub.groupby("origin")["n_rows"].sum()
-    denom = float(totals.sum())
-    if denom <= 0:
-        return None
-    real_shares = {str(k): float(v) / denom for k, v in totals.items()}
-    all_keys = set(baseline_shares) | set(real_shares)
-    return 0.5 * sum(abs(real_shares.get(k, 0.0) - float(baseline_shares.get(k, 0.0))) for k in all_keys)
-
-
 def _diagnose_causes(
     *,
-    panel_df: pd.DataFrame,
-    weather_df: pd.DataFrame | None,
-    origins_df: pd.DataFrame | None,
+    panel_idx: PanelOpenIndex,
+    weather_idx: WeatherIndex,
+    origins_idx: OriginsIndex,
     cat: str,
     item: str,
     origin_ts: pd.Timestamp,
@@ -118,17 +103,10 @@ def _diagnose_causes(
     if base_qty is not None and float(base_qty) > 0:
         b_q = float(base_qty)
         if actual_qty is not None and np.isfinite(actual_qty):
-            evidence["qty_change_pct"] = _round_or_none((actual_qty - b_q) / b_q, 3)
-        win_p = panel_df.loc[
-            (panel_df["category"] == cat)
-            & (panel_df["item"] == item)
-            & (panel_df["date"] > origin_ts)
-            & (panel_df["date"] <= target_ts)
-            & panel_df["is_market_open"].astype(bool)
-        ]
-        win_q = pd.to_numeric(win_p["observed_quantity_kg"], errors="coerce").dropna()
-        if not win_q.empty:
-            evidence["window_qty_change_pct"] = _round_or_none((float(win_q.mean()) - b_q) / b_q, 3)
+            evidence["qty_change_pct"] = round_or_none((actual_qty - b_q) / b_q, 3)
+        win_q_mean = panel_idx.window_qty_mean(cat, item, origin_ts, target_ts)
+        if win_q_mean is not None:
+            evidence["window_qty_change_pct"] = round_or_none((win_q_mean - b_q) / b_q, 3)
         qc = evidence["qty_change_pct"]
         wqc = evidence["window_qty_change_pct"]
         if (qc is not None and abs(qc) >= 0.30) or (wqc is not None and abs(wqc) >= 0.25):
@@ -136,25 +114,25 @@ def _diagnose_causes(
 
     base_w = ctx.get("weather_7d")
     top_origins = ctx.get("top_origins") or {}
-    real_w = _compute_weighted_weather(weather_df, top_origins, origin_ts, target_ts)
+    real_w = weather_idx.weighted_summary(top_origins, origin_ts, target_ts)
     if real_w is not None:
         if real_w.get("precip_sum") is not None:
-            evidence["precip_total_mm"] = _round_or_none(real_w["precip_sum"], 1)
+            evidence["precip_total_mm"] = round_or_none(real_w["precip_sum"], 1)
         if base_w:
             if real_w.get("temp_mean") is not None and base_w.get("temp_mean") is not None:
-                evidence["temp_delta_c"] = _round_or_none(real_w["temp_mean"] - base_w["temp_mean"], 2)
+                evidence["temp_delta_c"] = round_or_none(real_w["temp_mean"] - base_w["temp_mean"], 2)
             b_sun = base_w.get("sunshine_sec")
             r_sun = real_w.get("sunshine_sec")
             if b_sun is not None and r_sun is not None and float(b_sun) > 0:
-                evidence["sunshine_ratio"] = _round_or_none(float(r_sun) / float(b_sun), 2)
+                evidence["sunshine_ratio"] = round_or_none(float(r_sun) / float(b_sun), 2)
         td = evidence["temp_delta_c"]
         pr = evidence["precip_total_mm"]
         sr = evidence["sunshine_ratio"]
         if (td is not None and abs(td) >= 4.0) or (pr is not None and pr >= 50.0) or (sr is not None and sr <= 0.50):
             causes.append("weather_shock")
 
-    tv = _origin_tv_distance(origins_df, cat, item, origin_ts, target_ts, top_origins)
-    evidence["origin_tv_dist"] = _round_or_none(tv, 3)
+    tv = origins_idx.tv_distance(cat, item, origin_ts, target_ts, top_origins)
+    evidence["origin_tv_dist"] = round_or_none(tv, 3)
     if tv is not None and tv >= 0.35:
         causes.append("origin_shift")
 
@@ -180,6 +158,10 @@ def evaluate_forecast_records(
     error_threshold: float = 0.15,
 ) -> list[dict[str, Any]]:
     """Match forecast records against actual open-day outcomes and attribute misses."""
+    panel_idx = PanelOpenIndex.from_df(panel_df)
+    weather_idx = WeatherIndex.from_df(weather_df)
+    origins_idx = OriginsIndex.from_df(origins_df)
+
     lookup: dict[tuple[str, str, date], tuple[bool, float | None, float | None]] = {}
     for row in panel_df.itertuples(index=False):
         d = pd.Timestamp(row.date).date()
@@ -217,7 +199,7 @@ def evaluate_forecast_records(
             if v is not None and np.isfinite(float(v))
         }
         causes, primary, evidence = _diagnose_causes(
-            panel_df=panel_df, weather_df=weather_df, origins_df=origins_df,
+            panel_idx=panel_idx, weather_idx=weather_idx, origins_idx=origins_idx,
             cat=str(rec["category"]), item=str(rec["item"]),
             origin_ts=pd.Timestamp(origin_d), target_ts=pd.Timestamp(target_d),
             actual_qty=actual_q, ctx=rec.get("origin_context") or {},
@@ -226,7 +208,7 @@ def evaluate_forecast_records(
         out.update({
             "status": "evaluated",
             "actual_price": round(actual_p, 2),
-            "actual_qty_kg": _round_or_none(actual_q, 1),
+            "actual_qty_kg": round_or_none(actual_q, 1),
             "error": round(err, 2),
             "abs_error": round(abs_err, 2),
             "ape": round(ape, 4),
